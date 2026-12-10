@@ -1,0 +1,37 @@
+# 설계 결정 기록
+
+2026-12-10 킥오프에서 정한 내용이다. 보류한 항목은 해당 개념을 공부한 뒤 다시 정한다.
+
+## 확정
+
+| 영역 | 결정 | 이유 |
+| --- | --- | --- |
+| 역할 분담 | 게시판 뼈대(CRUD, seed, UI, Docker)는 AI 도구로 만든다. RAG, MCP, Agent 핵심은 직접 구현하고 AI는 리뷰와 힌트만 준다 | 과제의 학습 대상은 AI 부분이고, 게시판은 "복잡하지 않아도 된다"고 명시되어 있다 |
+| 백엔드 | FastAPI, Python 3.14, `uv` | Pydantic 하나로 요청 검증, OpenAPI 문서, tool의 JSON schema를 모두 얻는다. Python AI 생태계(LangChain, MCP SDK)의 자료가 가장 많다. 3.15는 출시 직후라 간접 의존성의 wheel이 빠질 위험이 있다 |
+| DB | PostgreSQL 18 + pgvector, Docker Compose로 DB만 실행 | 게시글과 벡터를 한 DB에서 SQL로 다룬다. MySQL 커뮤니티판은 벡터 검색 함수가 없다. Docker로 띄우면 README 실행 방법이 한 줄로 끝난다 |
+| DB 접근 | SQLAlchemy 2.0 ORM(동기) + psycopg 3, 시작 시 `create_all` | 마이그레이션 도구와 async 세션은 이번 주 학습 범위가 아니다 |
+| 테이블 | `posts`, `comments`, `tags`, `post_tags`, `agent_runs`, `tool_calls` | 과제가 제안한 관계형 구조에 Agent/tool 로그 테이블을 더했다 |
+| 프론트 | React + Vite + TS, React Router, Tailwind + shadcn/ui, `fetch`를 감싼 `api.ts` | 이미 익숙한 도구다. 서버 상태 라이브러리(TanStack Query)는 화면 4개에 과하다 |
+| LLM 제공자 | Gemini(채팅 + embedding)로 시작 | 무료 티어가 있고 키 하나로 채팅과 embedding을 모두 쓴다 |
+| 제공자 설정 | `.env`의 `CHAT_MODEL`, `EMBEDDING_MODEL`을 `"제공자:모델"` 형식으로 둔다. 모델 생성은 `backend/app/llm.py` 한 곳에서만 한다 | 키와 제공자를 바꿔 끼울 수 있다. 채팅과 embedding을 나눈 이유는 embedding을 제공하지 않는 곳(Anthropic 등)이 있어서다 |
+| LLM 프레임워크 | LangChain은 부품(모델 연결, tool calling 형식, text splitter)으로만 쓴다. Agent 루프는 LangGraph `StateGraph`를 직접 설계한다 | 완성형 Agent(`create_react_agent`)를 쓰면 과제 필수 항목(최대 반복, 반복 방지, 실패 반영, 로그)이 라이브러리 안에 숨는다 |
+| Agent 요청 유형 | 필수: 게시판 질문 답변, 중복 글 확인, 글쓰기 보조, 댓글 요약. 목표: 운영자 보조, 주간 리포트 | 통합 시나리오("AI로 점검")와 상세 화면의 "AI 요약"을 덮는 최소 조합이다 |
+| "AI로 점검" UI | 작성 폼 옆 결과 패널에 중복 가능성, 관련 글, 새 글/댓글 제안, 추천 제목·태그([적용] 버튼), 사용한 tool과 단계 로그를 보여 준다. 저장은 사용자가 직접 한다 | 과제 시나리오 6단계와 같다 |
+| 로그 | `agent_runs`, `tool_calls` 테이블 + 콘솔 | README의 테스트 결과를 쿼리로 뽑고, UI의 단계 로그도 같은 데이터를 쓴다 |
+| 소스 관리 | 개인 공개 리포, `main` 브랜치 | 개인 프로젝트 |
+
+## 보류 (공부 후 결정)
+
+- **벡터 저장 방식**: 직접 만든 `chunks` 테이블 + SQL top-k 검색 vs LangChain `PGVector`
+- **chunk 설계**: chunk 크기와 overlap, 댓글을 chunk로 나누는 방법, 제목·태그 헤더, 게시글 단위로 묶는 방법
+- **embedding 갱신 시점**: 글/댓글 작성 시 즉시 다시 만들지, 배치로 만들지. embedding 모델을 바꿀 때 재색인하는 방법
+- **"근거 부족" 판정 기준**: 유사도 임계값 (실제 점수 분포를 보고 정한다)
+- **MCP 구현 수준**: 공식 MCP SDK로 실제 서버를 만들지, Agent가 MCP 프로토콜을 거쳐 tool을 부를지 같은 함수를 직접 부를지
+
+## 진행 순서
+
+1. Day 1 뼈대: 게시판 CRUD, 화면, seed, LLM 연결 확인 ← 완료
+2. embedding과 벡터 검색을 공부한 뒤 RAG 결정
+3. RAG 구현
+4. MCP 결정과 구현
+5. Agent와 통합 시나리오
