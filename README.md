@@ -18,6 +18,15 @@
 필요한 것: Docker, [uv](https://docs.astral.sh/uv/), Node.js
 
 ```bash
+./dev.sh
+```
+
+DB 실행, `.env` 생성, 의존성 설치, seed 적재(DB가 비어 있을 때만), 백엔드와 프론트엔드 실행까지 한 번에 합니다. 실행되면 http://localhost:5173 으로 접속합니다. Ctrl+C를 누르면 두 서버가 함께 꺼지고, DB 컨테이너는 남습니다(`docker compose down`으로 끕니다). 처음 실행하면 `backend/.env`가 만들어지니 API 키를 채워 주세요.
+
+<details>
+<summary>하나씩 따로 실행하기</summary>
+
+```bash
 # 1. DB 실행 (localhost:5433)
 docker compose up -d
 
@@ -33,6 +42,8 @@ cd frontend
 npm install
 npm run dev
 ```
+
+</details>
 
 LLM 연결 확인: `cd backend && uv run python -m app.check_llm`
 
