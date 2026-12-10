@@ -12,8 +12,8 @@
 | DB 접근 | SQLAlchemy 2.0 ORM(동기) + psycopg 3, 시작 시 `create_all` | 마이그레이션 도구와 async 세션은 이번 주 학습 범위가 아니다 |
 | 테이블 | `posts`, `comments`, `tags`, `post_tags`, `agent_runs`, `tool_calls` | 과제가 제안한 관계형 구조에 Agent/tool 로그 테이블을 더했다 |
 | 프론트 | React + Vite + TS, React Router, Tailwind + shadcn/ui, `fetch`를 감싼 `api.ts` | 이미 익숙한 도구다. 서버 상태 라이브러리(TanStack Query)는 화면 4개에 과하다 |
-| LLM 제공자 | Gemini(채팅 + embedding)로 시작 | 무료 티어가 있고 키 하나로 채팅과 embedding을 모두 쓴다 |
-| 제공자 설정 | `.env`의 `CHAT_MODEL`, `EMBEDDING_MODEL`을 `"제공자:모델"` 형식으로 둔다. 모델 생성은 `backend/app/llm.py` 한 곳에서만 한다 | 키와 제공자를 바꿔 끼울 수 있다. 채팅과 embedding을 나눈 이유는 embedding을 제공하지 않는 곳(Anthropic 등)이 있어서다 |
+| LLM 제공자 | 채팅은 Raon(`raon-1-mini`, OpenAI 호환), embedding은 Gemini | 둘 다 무료로 쓸 수 있다. Raon은 tool calling을 지원하지만 embedding이 없다. Raon은 temperature가 서버에서 1.0으로 고정이라, 출력이 흔들리면 분류 같은 단계는 Gemini로 돌릴 수 있다 |
+| 제공자 설정 | `.env`에 `CHAT_PROVIDER`/`CHAT_MODEL`, `EMBEDDING_PROVIDER`/`EMBEDDING_MODEL`을 따로 둔다. PROVIDER는 LangChain 통합 이름(통신 방식)이다. 모델 생성은 `backend/app/llm.py` 한 곳에서만 한다 | 키와 제공자를 바꿔 끼울 수 있다. 채팅과 embedding을 나눈 이유는 embedding을 제공하지 않는 곳(Anthropic 등)이 있어서다 |
 | LLM 프레임워크 | LangChain은 부품(모델 연결, tool calling 형식, text splitter)으로만 쓴다. Agent 루프는 LangGraph `StateGraph`를 직접 설계한다 | 완성형 Agent(`create_react_agent`)를 쓰면 과제 필수 항목(최대 반복, 반복 방지, 실패 반영, 로그)이 라이브러리 안에 숨는다 |
 | Agent 요청 유형 | 필수: 게시판 질문 답변, 중복 글 확인, 글쓰기 보조, 댓글 요약. 목표: 운영자 보조, 주간 리포트 | 통합 시나리오("AI로 점검")와 상세 화면의 "AI 요약"을 덮는 최소 조합이다 |
 | "AI로 점검" UI | 작성 폼 옆 결과 패널에 중복 가능성, 관련 글, 새 글/댓글 제안, 추천 제목·태그([적용] 버튼), 사용한 tool과 단계 로그를 보여 준다. 저장은 사용자가 직접 한다 | 과제 시나리오 6단계와 같다 |

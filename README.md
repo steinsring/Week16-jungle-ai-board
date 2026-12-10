@@ -11,7 +11,7 @@
 | 프론트엔드 | React, Vite, TypeScript, React Router, Tailwind CSS, shadcn/ui |
 | 백엔드 | FastAPI, SQLAlchemy 2.0, Python 3.14 (`uv`) |
 | 데이터베이스 | PostgreSQL 18 + pgvector (Docker) |
-| AI | LangChain, LangGraph, Gemini (설정으로 교체 가능) |
+| AI | LangChain, LangGraph. 채팅은 Raon 또는 Gemini, embedding은 Gemini (설정으로 교체 가능) |
 
 ## 실행 방법
 
@@ -54,14 +54,17 @@ API 테스트: `cd backend && uv run pytest` (Docker의 `board_test` DB를 씁�
 | 이름 | 설명 | 기본값 |
 | --- | --- | --- |
 | `DATABASE_URL` | PostgreSQL 접속 주소 | `postgresql+psycopg://board:board@localhost:5433/board` |
-| `CHAT_MODEL` | 채팅 모델, `제공자:모델` 형식 | `google_genai:gemini-flash-latest` |
+| `CHAT_PROVIDER` | 채팅 모델의 LangChain 통합 이름. `google_genai`, `openai`, `anthropic` 등 | `google_genai` |
+| `CHAT_MODEL` | 채팅 모델 이름 | `gemini-flash-latest` |
 | `CHAT_API_KEY` | 채팅 모델 API 키. 비우면 제공자 기본 환경변수(`GOOGLE_API_KEY` 등)를 씁니다 | |
-| `CHAT_BASE_URL` | OpenAI 호환 엔드포인트 주소 (예: OpenCode Go) | |
-| `EMBEDDING_MODEL` | embedding 모델, `제공자:모델` 형식 | `google_genai:gemini-embedding-001` |
+| `CHAT_BASE_URL` | OpenAI 호환 API 주소. 예: Raon `https://raon-api.krafton.ai/v1` | |
+| `EMBEDDING_PROVIDER` | embedding 모델의 LangChain 통합 이름 | `google_genai` |
+| `EMBEDDING_MODEL` | embedding 모델 이름 | `gemini-embedding-001` |
 | `EMBEDDING_API_KEY` | embedding 모델 API 키 | |
-| `EMBEDDING_BASE_URL` | OpenAI 호환 엔드포인트 주소 | |
+| `EMBEDDING_BASE_URL` | OpenAI 호환 API 주소 | |
 
-Gemini 외 제공자는 LangChain 통합 패키지를 추가로 설치합니다. 예: `uv add langchain-openai`
+`PROVIDER`는 회사 이름이 아니라 통신 방식입니다. Raon처럼 OpenAI 형식을 따르는 서비스는 `openai`에 `BASE_URL`을 함께 줍니다. Anthropic은 `uv add langchain-anthropic`으로 통합 패키지를 추가합니다.
+
 
 ## 웹 화면
 

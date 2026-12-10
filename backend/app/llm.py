@@ -1,6 +1,6 @@
 """채팅 모델과 embedding 모델을 만드는 단 하나의 장소.
 
-제공자는 .env의 CHAT_MODEL / EMBEDDING_MODEL("제공자:모델")로 고른다.
+제공자와 모델은 .env의 CHAT_PROVIDER/CHAT_MODEL, EMBEDDING_PROVIDER/EMBEDDING_MODEL로 고른다.
 나머지 코드는 get_chat_model(), get_embeddings()만 부른다.
 """
 
@@ -29,6 +29,7 @@ def _client_kwargs(api_key: str | None, base_url: str | None) -> dict[str, Any]:
 def get_chat_model() -> BaseChatModel:
     return init_chat_model(
         settings.chat_model,
+        model_provider=settings.chat_provider,
         **_client_kwargs(settings.chat_api_key, settings.chat_base_url),
     )
 
@@ -37,5 +38,6 @@ def get_chat_model() -> BaseChatModel:
 def get_embeddings() -> Embeddings:
     return init_embeddings(
         settings.embedding_model,
+        provider=settings.embedding_provider,
         **_client_kwargs(settings.embedding_api_key, settings.embedding_base_url),
     )
