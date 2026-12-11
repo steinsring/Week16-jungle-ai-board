@@ -1,0 +1,130 @@
+# AI 게시판 도우미
+
+정글 학습 게시판에 RAG, MCP, Agent를 붙여, 게시글 데이터가 AI 검색, 도구 호출, 에이전트 판단에 어떻게 쓰이는지 직접 구현해 보는 프로젝트입니다.
+
+> 진행 중입니다. 지금은 게시판 기본 기능까지 동작합니다. 설계 결정은 [docs/decisions.md](docs/decisions.md)에 있습니다.
+
+## 사용 기술
+
+| 영역 | 기술 |
+| --- | --- |
+| 프론트엔드 | React, Vite, TypeScript, React Router, Tailwind CSS, shadcn/ui |
+| 백엔드 | FastAPI, SQLAlchemy 2.0, Python 3.14 (`uv`) |
+| 데이터베이스 | PostgreSQL 18 + pgvector (Docker) |
+| AI | LangChain, LangGraph. 채팅은 Raon 또는 Gemini, embedding은 Gemini (설정으로 교체 가능) |
+
+## 실행 방법
+
+필요한 것: Docker, [uv](https://docs.astral.sh/uv/), Node.js
+
+```bash
+./dev.sh
+```
+
+DB 실행, `.env` 생성, 의존성 설치, seed 적재(DB가 비어 있을 때만), 백엔드와 프론트엔드 실행까지 한 번에 합니다. 실행되면 http://localhost:5173 으로 접속합니다. Ctrl+C를 누르면 두 서버가 함께 꺼지고, DB 컨테이너는 남습니다(`docker compose down`으로 끕니다). 처음 실행하면 `backend/.env`가 만들어지니 API 키를 채워 주세요.
+
+<details>
+<summary>하나씩 따로 실행하기</summary>
+
+```bash
+# 1. DB 실행 (localhost:5433)
+docker compose up -d
+
+# 2. 백엔드 (localhost:8000)
+cd backend
+cp .env.example .env          # API 키 입력
+uv sync
+uv run python -m app.seed     # 게시글 38개 적재 (--reset: 전부 지우고 다시)
+uv run uvicorn app.main:app --reload
+
+# 3. 프론트엔드 (localhost:5173, /api는 백엔드로 프록시)
+cd frontend
+npm install
+npm run dev
+```
+
+</details>
+
+LLM 연결 확인: `cd backend && uv run python -m app.check_llm`
+
+API 테스트: `cd backend && uv run pytest` (Docker의 `board_test` DB를 씁니다)
+
+### 환경 변수 (`backend/.env`)
+
+| 이름 | 설명 | 기본값 |
+| --- | --- | --- |
+| `DATABASE_URL` | PostgreSQL 접속 주소 | `postgresql+psycopg://board:board@localhost:5433/board` |
+| `CHAT_PROVIDER` | 채팅 모델의 LangChain 통합 이름. `google_genai`, `openai`, `anthropic` 등 | `google_genai` |
+| `CHAT_MODEL` | 채팅 모델 이름 | `gemini-flash-latest` |
+| `CHAT_API_KEY` | 채팅 모델 API 키. 비우면 제공자 기본 환경변수(`GOOGLE_API_KEY` 등)를 씁니다 | |
+| `CHAT_BASE_URL` | OpenAI 호환 API 주소. 예: Raon `https://raon-api.krafton.ai/v1` | |
+| `EMBEDDING_PROVIDER` | embedding 모델의 LangChain 통합 이름 | `google_genai` |
+| `EMBEDDING_MODEL` | embedding 모델 이름 | `gemini-embedding-001` |
+| `EMBEDDING_API_KEY` | embedding 모델 API 키 | |
+| `EMBEDDING_BASE_URL` | OpenAI 호환 API 주소 | |
+
+`PROVIDER`는 회사 이름이 아니라 통신 방식입니다. Raon처럼 OpenAI 형식을 따르는 서비스는 `openai`에 `BASE_URL`을 함께 줍니다. Anthropic은 `uv add langchain-anthropic`으로 통합 패키지를 추가합니다.
+
+
+## 웹 화면
+
+| 화면 | 경로 | 상태 |
+| --- | --- | --- |
+| 게시글 목록 | `/` | 제목, 작성자, 태그, 작성일, 댓글 수 |
+| 게시글 상세 | `/posts/:id` | 본문, 댓글, 댓글 작성. AI 요약 버튼은 Agent 구현 후 연결 |
+| 게시글 작성 | `/new` | 제목, 본문, 태그, 작성자. "AI로 점검"은 Agent 구현 후 연결 |
+| AI 도우미 | `/assistant` | RAG 구현 후 연결 |
+
+## API 목록
+
+| Method | Path | 역할 | 상태 |
+| --- | --- | --- | --- |
+| GET | `/api/posts` | 게시글 목록 조회 | ✅ |
+| GET | `/api/posts/<id>` | 게시글 상세 조회 | ✅ |
+| POST | `/api/posts` | 게시글 작성 | ✅ |
+| POST | `/api/posts/<id>/comments` | 댓글 작성 | ✅ |
+| POST | `/api/rag/ask` | 게시판 데이터 기반 질문 답변 | 예정 |
+| POST | `/api/agent/run` | 자연어 요청을 받아 Agent 실행 | 예정 |
+
+FastAPI 자동 문서: http://localhost:8000/docs
+
+## 데이터 구조
+
+```
+posts (id, title, body, author, created_at)
+comments (id, post_id → posts, author, body, created_at)
+tags (id, name UNIQUE)
+post_tags (post_id → posts, tag_id → tags)
+agent_runs (id, request, request_type, final_answer, status, created_at, finished_at)
+tool_calls (id, run_id → agent_runs, tool_name, input JSONB, output JSONB, error, duration_ms, created_at)
+```
+
+Seed 데이터(`backend/seed/posts.json`)는 2026년 11월 9일부터 12월 10일까지 5주 동안 쓰인 게시글 38개와 댓글 75개입니다. 주차별 주제는 알고리즘 → 자료구조·malloc → 네트워크·웹서버 → OS·pintos → RAG·MCP·Agent 순이고, 통합 시나리오를 위해 문맥 교환 관련 글과 논쟁이 붙은 댓글 스레드를 넣었습니다.
+
+## RAG 구현 방식
+
+작성 예정
+
+## MCP tool 목록
+
+작성 예정
+
+## Agent 처리 흐름
+
+작성 예정
+
+## 통합 시나리오 실행 결과
+
+작성 예정
+
+## 테스트 질문 5개와 결과
+
+작성 예정
+
+## 구현하며 배운 점
+
+작성 예정
+
+## 한계점과 개선 아이디어
+
+작성 예정
