@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -22,5 +23,23 @@ class Settings(BaseSettings):
     embedding_api_key: str | None = None
     embedding_base_url: str | None = None
 
+    # LangSmith 추적 (선택). 켜면 LLM 호출 내용이 LangSmith 서버로 전송된다.
+    langsmith_tracing: bool = False
+    langsmith_api_key: str | None = None
+    langsmith_project: str = "krafton-jungle-ai-board"
+
+
+def _export_langsmith_env(s: Settings) -> None:
+    # LangSmith는 Settings가 아니라 프로세스 환경변수를 읽는다. 그래서 .env 값을 환경변수로 올려 준다.
+    if not s.langsmith_tracing:
+        return
+    if not s.langsmith_api_key:
+        print("LANGSMITH_TRACING=true지만 LANGSMITH_API_KEY가 비어 있어 추적을 켜지 않습니다.")
+        return
+    os.environ["LANGSMITH_TRACING"] = "true"
+    os.environ["LANGSMITH_API_KEY"] = s.langsmith_api_key
+    os.environ["LANGSMITH_PROJECT"] = s.langsmith_project
+
 
 settings = Settings()
+_export_langsmith_env(settings)

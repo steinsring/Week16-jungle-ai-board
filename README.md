@@ -62,6 +62,9 @@ API 테스트: `cd backend && uv run pytest` (Docker의 `board_test` DB를 씁�
 | `EMBEDDING_MODEL` | embedding 모델 이름 | `gemini-embedding-001` |
 | `EMBEDDING_API_KEY` | embedding 모델 API 키 | |
 | `EMBEDDING_BASE_URL` | OpenAI 호환 API 주소 | |
+| `LANGSMITH_TRACING` | `true`면 LLM 호출과 Agent 단계를 [LangSmith](https://smith.langchain.com)로 추적합니다 (선택) | `false` |
+| `LANGSMITH_API_KEY` | LangSmith API 키. 비어 있으면 추적을 켜지 않습니다 | |
+| `LANGSMITH_PROJECT` | LangSmith에서 트레이스를 모아 볼 프로젝트 이름 | `krafton-jungle-ai-board` |
 
 `PROVIDER`는 회사 이름이 아니라 통신 방식입니다. Raon처럼 OpenAI 형식을 따르는 서비스는 `openai`에 `BASE_URL`을 함께 줍니다. Anthropic은 `uv add langchain-anthropic`으로 통합 패키지를 추가합니다.
 
