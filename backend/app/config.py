@@ -19,9 +19,11 @@ class Settings(BaseSettings):
     chat_base_url: str | None = None
 
     embedding_provider: str = "google_genai"
-    embedding_model: str = "gemini-embedding-001"
+    embedding_model: str = "gemini-embedding-2"
     embedding_api_key: str | None = None
     embedding_base_url: str | None = None
+    # 벡터 차원. chunks.embedding 컬럼의 vector(N)과 같아야 한다. 바꾸면 전부 재색인해야 한다.
+    embedding_dimensions: int = 768
 
     # LangSmith 추적 (선택). 켜면 LLM 호출 내용이 LangSmith 서버로 전송된다.
     langsmith_tracing: bool = False

@@ -34,10 +34,20 @@ def get_chat_model() -> BaseChatModel:
     )
 
 
+def _dimension_kwargs(provider: str, dimensions: int) -> dict[str, Any]:
+    # 차원을 줄이는 인자 이름이 제공자마다 다르다.
+    if provider == "google_genai":
+        return {"output_dimensionality": dimensions}
+    if provider == "openai":
+        return {"dimensions": dimensions}
+    return {}
+
+
 @lru_cache
 def get_embeddings() -> Embeddings:
     return init_embeddings(
         settings.embedding_model,
         provider=settings.embedding_provider,
         **_client_kwargs(settings.embedding_api_key, settings.embedding_base_url),
+        **_dimension_kwargs(settings.embedding_provider, settings.embedding_dimensions),
     )
