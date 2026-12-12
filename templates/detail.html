@@ -1,0 +1,31 @@
+{% extends 'base.html' %}
+{% block title %}게시글 · Jungle AI Board{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/detail.js') }}" defer></script>{% endblock %}
+{% block content %}
+<main class="post-page" id="detail-page" data-post-id="{{ post_id }}">
+    <a class="back-link" href="{{ url_for('pages.index') }}">← 목록으로</a>
+    <p id="detail-status" class="state" role="status">게시글을 불러오는 중입니다.</p>
+    <div id="detail-content" hidden>
+        <article class="post-article">
+            <header class="post-header">
+                <h1 id="post-title"></h1>
+                <div id="post-meta" class="post-byline"></div>
+                <div id="post-tags" class="post-tags"></div>
+                <button id="summarize-button" class="button" type="button">AI 요약</button>
+            </header>
+            <aside id="summary-result" class="callout" role="status" hidden></aside>
+            <div id="post-body" class="post-content"></div>
+        </article>
+        <section class="comments-section" aria-labelledby="comments-heading">
+            <h2 id="comments-heading">댓글 <span id="comment-count">0</span></h2>
+            <form id="comment-form" class="comment-form">
+                <div class="field"><label for="comment-author">작성자 <small>선택 · 비우면 익명</small></label><input id="comment-author" name="author" type="text" placeholder="이름을 입력해 주세요"></div>
+                <div class="field"><label for="comment-body">댓글 내용 <small>필수</small></label><textarea id="comment-body" name="body" rows="4" required placeholder="경험과 생각을 나눠 주세요"></textarea></div>
+                <p id="comment-status" class="form-status" role="status"></p>
+                <div class="comment-actions"><button class="button primary" type="submit">댓글 등록</button></div>
+            </form>
+            <div id="comment-list" class="comment-list" aria-live="polite"></div>
+        </section>
+    </div>
+</main>
+{% endblock %}

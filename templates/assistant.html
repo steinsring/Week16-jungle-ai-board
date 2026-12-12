@@ -1,0 +1,20 @@
+{% extends 'base.html' %}
+{% block title %}AI 도우미 · Jungle AI Board{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/assistant.js') }}" defer></script>{% endblock %}
+{% block content %}
+<main class="post-page assistant-page">
+    <section class="intro"><p class="eyebrow">JUNGLE AI ASSISTANT</p><h1>배움의 실마리를 찾아요.</h1><p>게시판의 질문과 댓글에서 관련 근거를 찾아 답합니다.<br>답변 아래 참고 게시글에서 배움의 맥락을 함께 확인해 보세요.</p></section>
+    <div class="assistant-tabs" role="tablist" aria-label="도우미 모드">
+        <button id="mode-rag" type="button" role="tab" aria-selected="true" aria-controls="assistant-panel" data-mode="rag">RAG 질문</button>
+        <button id="mode-agent" type="button" role="tab" aria-selected="false" aria-controls="assistant-panel" tabindex="-1" data-mode="agent">Agent 실행</button>
+    </div>
+    <div id="assistant-panel" role="tabpanel" aria-labelledby="mode-rag">
+    <form id="assistant-form" class="assistant-form">
+        <div class="field"><label for="question">어떤 점이 궁금한가요?</label><textarea id="question" name="question" rows="4" required placeholder="예: 프로세스와 스레드의 문맥 교환 비용은 어떻게 다른가요?"></textarea></div>
+        <div class="comment-actions"><button class="button primary" type="submit">질문하기</button></div>
+    </form>
+    <section class="answer-section" aria-labelledby="answer-heading"><div class="answer-heading"><h2 id="answer-heading">답변</h2><span id="request-type" class="request-type" hidden></span></div><div id="answer" class="callout" role="status">질문을 입력하면 이곳에 답변이 표시됩니다.</div><div id="used-tools" hidden></div></section>
+    <section class="references-section" aria-labelledby="references-heading"><h2 id="references-heading">참고 게시글</h2><div id="references" aria-live="polite"><p class="muted">질문하면 관련 게시글과 유사도가 표시됩니다.</p></div></section>
+    </div>
+</main>
+{% endblock %}

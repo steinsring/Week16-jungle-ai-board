@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+{% block title %}새 글 쓰기 · Jungle AI Board{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/write.js') }}" defer></script>{% endblock %}
+{% block content %}
+<main class="write-container">
+    <header class="write-header"><h1>새 글 쓰기</h1><p>배우며 생긴 질문, 함께 나누고 싶은 이야기를 남겨 주세요.</p></header>
+    <form id="write-form">
+        <div class="field"><label for="title">제목 <small>필수</small></label><input id="title" name="title" type="text" required placeholder="질문이나 이야기의 제목을 입력해 주세요"></div>
+        <div class="field"><label for="author">작성자 <small>선택 · 비우면 익명</small></label><input id="author" name="author" type="text" placeholder="이름을 입력해 주세요"></div>
+        <div class="field"><label for="tags">태그 <small>선택 · 쉼표로 구분</small></label><input id="tags" name="tags" type="text" placeholder="예: OS, 스레드, Pintos"></div>
+        <div class="field"><label for="body">본문 <small>필수</small></label><textarea id="body" name="body" rows="12" required placeholder="궁금한 점과 시도해 본 내용을 자유롭게 적어 주세요."></textarea></div>
+        <p id="write-status" class="form-status" role="status"></p>
+        <div class="form-actions"><button id="check-draft" class="button" type="button">AI로 점검</button><a class="button" href="{{ url_for('pages.index') }}">취소</a><button class="button primary" type="submit">등록</button></div>
+    </form>
+    <aside id="draft-result" class="callout" role="status" hidden></aside>
+</main>
+{% endblock %}

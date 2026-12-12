@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ko">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}Jungle AI Board{% endblock %}</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script src="{{ url_for('static', filename='js/main.js') }}" defer></script>
+    {% block scripts %}{% endblock %}
+</head>
+<body>
+    <header class="site-header">
+        <div class="header-inner">
+            <a class="brand" href="{{ url_for('pages.index') }}">Jungle AI Board</a>
+            <nav class="header-actions" aria-label="주 메뉴">
+                <a href="{{ url_for('pages.index') }}" {% if request.endpoint == 'pages.index' %}aria-current="page"{% endif %}>게시판</a>
+                <a href="{{ url_for('pages.assistant') }}" {% if request.endpoint == 'pages.assistant' %}aria-current="page"{% endif %}>AI 도우미</a>
+                <a class="button primary pill" href="{{ url_for('pages.write') }}">새 글 쓰기</a>
+            </nav>
+        </div>
+    </header>
+    {% block content %}{% endblock %}
+    <noscript><p class="state">게시글을 보거나 작성하려면 JavaScript를 활성화해 주세요.</p></noscript>
+</body>
+</html>

@@ -1,0 +1,22 @@
+{% extends 'base.html' %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/list.js') }}" defer></script>{% endblock %}
+{% block content %}
+<main class="page-shell">
+    <section class="intro">
+        <p class="eyebrow">JUNGLE · LEARN TOGETHER</p>
+        <h1>함께 묻고, 깊이 배우다.</h1>
+        <p>정글에서 만난 질문과 배움을 나눕니다.<br>작은 궁금증부터 프로젝트의 고민까지, 함께 답을 찾아보세요.</p>
+    </section>
+    <section class="discovery" aria-label="게시글 검색 및 필터">
+        <form id="search-form" class="search-form" role="search">
+            <label class="sr-only" for="q">제목 또는 본문 검색</label>
+            <input id="q" name="q" type="search" placeholder="궁금한 키워드를 검색해 보세요">
+            <button class="button primary" type="submit">검색</button>
+        </form>
+        <div id="tag-filters" class="tag-filters" aria-label="태그 필터"></div>
+    </section>
+    <div class="list-heading"><h2>모든 질문과 이야기</h2><span id="post-count" aria-live="polite"></span></div>
+    <p id="list-status" class="state" role="status">게시글을 불러오는 중입니다.</p>
+    <div id="post-grid" class="content-grid" aria-live="polite"></div>
+</main>
+{% endblock %}
