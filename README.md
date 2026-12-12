@@ -34,7 +34,7 @@ docker compose up -d
 cd backend
 cp .env.example .env          # API 키 입력
 uv sync
-uv run python -m app.seed     # 게시글 38개 적재 (--reset: 전부 지우고 다시)
+uv run python -m app.seed     # 게시글 43개 적재 (--reset: 전부 지우고 다시)
 uv run uvicorn app.main:app --reload
 
 # 3. 프론트엔드 (localhost:5173, /api는 백엔드로 프록시)
@@ -59,9 +59,10 @@ API 테스트: `cd backend && uv run pytest` (Docker의 `board_test` DB를 씁�
 | `CHAT_API_KEY` | 채팅 모델 API 키. 비우면 제공자 기본 환경변수(`GOOGLE_API_KEY` 등)를 씁니다 | |
 | `CHAT_BASE_URL` | OpenAI 호환 API 주소. 예: Raon `https://raon-api.krafton.ai/v1` | |
 | `EMBEDDING_PROVIDER` | embedding 모델의 LangChain 통합 이름 | `google_genai` |
-| `EMBEDDING_MODEL` | embedding 모델 이름 | `gemini-embedding-001` |
+| `EMBEDDING_MODEL` | embedding 모델 이름 | `gemini-embedding-2` |
 | `EMBEDDING_API_KEY` | embedding 모델 API 키 | |
 | `EMBEDDING_BASE_URL` | OpenAI 호환 API 주소 | |
+| `EMBEDDING_DIMENSIONS` | 벡터 차원. 바꾸면 저장된 벡터를 모두 다시 만들어야 합니다 | `768` |
 | `LANGSMITH_TRACING` | `true`면 LLM 호출과 Agent 단계를 [LangSmith](https://smith.langchain.com)로 추적합니다 (선택) | `false` |
 | `LANGSMITH_API_KEY` | LangSmith API 키. 비어 있으면 추적을 켜지 않습니다 | |
 | `LANGSMITH_PROJECT` | LangSmith에서 트레이스를 모아 볼 프로젝트 이름 | `krafton-jungle-ai-board` |
@@ -102,7 +103,7 @@ agent_runs (id, request, request_type, final_answer, status, created_at, finishe
 tool_calls (id, run_id → agent_runs, tool_name, input JSONB, output JSONB, error, duration_ms, created_at)
 ```
 
-Seed 데이터(`backend/seed/posts.json`)는 2026년 11월 9일부터 12월 10일까지 5주 동안 쓰인 게시글 38개와 댓글 75개입니다. 주차별 주제는 알고리즘 → 자료구조·malloc → 네트워크·웹서버 → OS·pintos → RAG·MCP·Agent 순이고, 통합 시나리오를 위해 문맥 교환 관련 글과 논쟁이 붙은 댓글 스레드를 넣었습니다.
+Seed 데이터(`backend/seed/posts.json`)는 2026년 11월 9일부터 12월 10일까지 5주 동안 쓰인 게시글 43개와 댓글 85개입니다. 주차별 주제는 알고리즘 → 자료구조·malloc → 네트워크·웹서버 → OS·pintos → RAG·MCP·Agent 순이고, 통합 시나리오를 위한 문맥 교환 관련 글과 논쟁이 붙은 댓글 스레드, chunking 실험을 위한 1200~2100자 정리 글 5개(한 글 안에서 주제가 여러 번 바뀜)도 들어 있습니다.
 
 ## RAG 구현 방식
 
