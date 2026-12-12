@@ -17,3 +17,6 @@ dist/
 .DS_Store
 .idea/
 .vscode/
+
+# 실험 캐시
+backend/experiments/**/.cache/

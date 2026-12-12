@@ -8,6 +8,7 @@ dependencies = [
     "langchain>=1.5.3",
     "langchain-google-genai>=4.6.0",
     "langchain-openai>=1.8.8",
+    "langchain-text-splitters>=1.2.0",
     "psycopg[binary]>=3.3.10",
     "pydantic-settings>=2.16.4",
     "sqlalchemy>=2.1.10",
@@ -17,7 +18,9 @@ dependencies = [
 [dependency-groups]
 dev = [
     "httpx>=0.29.0",
+    "numpy>=2.5.5",
     "pytest>=9.2.0",
+    "tiktoken>=0.14.0",
 ]
 
 [tool.pytest.ini_options]
