@@ -1,10 +1,12 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Column, DateTime, ForeignKey, String, Table, Text, func
+from pgvector.sqlalchemy import VECTOR
+from sqlalchemy import Column, DateTime, ForeignKey, String, Table, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.config import settings
 from app.db import Base
 
 post_tags = Table(
@@ -53,6 +55,24 @@ class Tag(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(50), unique=True)
+
+
+class Chunk(Base):
+    """RAG 검색 단위. 게시글(제목, 태그, 본문, 댓글)을 160토큰 창으로 자른 조각과 그 embedding.
+
+    글을 고치면 그 글의 chunk를 모두 지우고 다시 만든다. 글이 지워지면 DB가 CASCADE로 지운다.
+    Post에 relationship을 두지 않는다. 두면 ORM이 글을 지우기 전에 post_id를 NULL로 바꾸려 한다.
+    """
+
+    __tablename__ = "chunks"
+    # (post_id, seq) 유니크 인덱스가 "이 글의 chunk 지우기"에도 쓰여서 post_id 인덱스를 따로 두지 않는다.
+    __table_args__ = (UniqueConstraint("post_id", "seq"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    post_id: Mapped[int] = mapped_column(ForeignKey("posts.id", ondelete="CASCADE"))
+    seq: Mapped[int]  # 글 안에서 몇 번째 chunk인지 (0부터)
+    text: Mapped[str] = mapped_column(Text)  # LLM context에 넣을 원문
+    embedding: Mapped[list[float]] = mapped_column(VECTOR(settings.embedding_dimensions))
 
 
 class AgentRun(Base):

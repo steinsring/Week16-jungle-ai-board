@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 
 from app import models  # noqa: F401  테이블 정의를 Base.metadata에 등록
 from app.config import BACKEND_DIR
-from app.db import Base, SessionLocal, engine
+from app.db import Base, SessionLocal, create_tables, engine
 from app.models import Post
 from app.posts import add_comment, create_post
 from app.schemas import CommentCreate, PostCreate
@@ -26,7 +26,7 @@ def main() -> None:
 
     if args.reset:
         Base.metadata.drop_all(engine)
-    Base.metadata.create_all(engine)
+    create_tables()
 
     raw_posts = json.loads(SEED_FILE.read_text(encoding="utf-8"))
     raw_posts.sort(key=lambda p: p["created_at"])  # id가 작성 시간 순서를 따르도록

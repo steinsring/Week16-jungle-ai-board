@@ -3,13 +3,13 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app import models  # noqa: F401  테이블 정의를 Base.metadata에 등록
-from app.db import Base, engine
+from app.db import create_tables
 from app.routers import posts
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    Base.metadata.create_all(engine)
+    create_tables()
     yield
 
 
