@@ -350,6 +350,7 @@ def mean(xs):
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--cached-only", action="store_true", help="API를 부르지 않고 캐시에 있는 것만 평가")
+    parser.add_argument("--only", help="돌릴 전략 이름을 쉼표로 (예: S1,S2,S3). 나머지는 돌리지 않은 전략으로 기록한다")
     args = parser.parse_args()
 
     posts = load_posts()
@@ -368,7 +369,11 @@ def main() -> None:
     print(f"모델 {embedder.model_name}, {embedder.dim}차원, 게시글 {len(posts)}개, 질문 {len(queries)}개")
 
     results, skipped = [], []
+    only = set(args.only.split(",")) if args.only else None
     for name, desc, build, prefix in STRATEGIES:
+        if only is not None and name not in only:
+            skipped.append(name)
+            continue
         before, sentences_before = embedder.calls, embedder.sentence_requests
         try:
             chunks = build(posts, embedder)
@@ -434,7 +439,7 @@ def write_report(results, skipped, posts, queries, embedder) -> None:
         "- Recall@k: 정답 글 중 상위 k개 안에 든 비율의 평균. MRR: 첫 정답 순위의 역수 평균. 관련 글 없음 질문은 제외.",
         "- Evidence@3: 상위 3개 chunk 중에 정답 글의 근거 문장(queries.json의 evidence)이 들어 있는 chunk가 있는 비율. 글은 찾았어도 근거가 잘려 나간 chunk면 실패입니다.",
         "- 문맥 길이@3: 상위 3개 chunk의 글자 수 합(평균). RAG에서 LLM이 읽게 될 양입니다.",
-        *([f"- **한도 때문에 돌리지 못한 전략: {', '.join(skipped)}**"] if skipped else []),
+        *([f"- **돌리지 않은 전략: {', '.join(skipped)}**"] if skipped else []),
         "",
         "## 전체",
         "",
