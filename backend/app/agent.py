@@ -201,6 +201,30 @@ async def _ainvoke_with_retry(call: Callable[[], Awaitable[Any]]) -> Any:
             logger.warning("LLM 호출 실패, 다시 시도합니다", exc_info=True)
 
 
+class EmptyAnswer(RuntimeError):
+    """LLM이 오류 없이 빈 답을 돌려줬다. Raon은 추론에 출력 토큰 상한을 다 쓰면 본문 없이 끝난다."""
+
+
+async def _final_text(chat: BaseChatModel, messages: list[BaseMessage]) -> str:
+    reply = await chat.ainvoke(messages)
+    text = (reply.content if isinstance(reply.content, str) else str(reply.content)).strip()
+    if not text:
+        meta = getattr(reply, "response_metadata", {}) or {}
+        usage = meta.get("token_usage") or {}
+        raise EmptyAnswer(
+            f"빈 답변(finish_reason={meta.get('finish_reason')}, completion_tokens={usage.get('completion_tokens')}, "
+            f"reasoning_tokens={(usage.get('completion_tokens_details') or {}).get('reasoning_tokens')})"
+        )
+    return text
+
+
+async def _draft_check(chat: BaseChatModel, messages: list[BaseMessage]) -> "DraftCheck":
+    check = await chat.with_structured_output(DraftCheck).ainvoke(messages)
+    if not check.answer.strip():
+        raise EmptyAnswer("빈 요약(answer)")
+    return check
+
+
 def _call_key(name: str, args: dict[str, Any]) -> str:
     return name + json.dumps(args, ensure_ascii=False, sort_keys=True)
 
@@ -346,14 +370,11 @@ def build_graph(client: Client, tool_specs: dict[str, dict[str, Any]], run_id: i
         draft_check = None
         try:
             if request_type == "duplicate_check":
-                check: DraftCheck = await _ainvoke_with_retry(
-                    lambda: chat.with_structured_output(DraftCheck).ainvoke(messages)
-                )
+                check: DraftCheck = await _ainvoke_with_retry(lambda: _draft_check(chat, messages))
                 draft_check = clean_draft_check(check, seen_posts(calls))
                 answer = draft_check["answer"]
             else:
-                reply = await _ainvoke_with_retry(lambda: chat.ainvoke(messages))
-                answer = link_post_mentions(reply.content if isinstance(reply.content, str) else str(reply.content), seen_posts(calls))
+                answer = link_post_mentions(await _ainvoke_with_retry(lambda: _final_text(chat, messages)), seen_posts(calls))
             status = "completed"
         except Exception as e:
             logger.exception("최종 답변 생성 실패")

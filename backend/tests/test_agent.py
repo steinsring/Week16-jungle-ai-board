@@ -73,7 +73,9 @@ class ScriptedChat:
         return _Runnable(lambda messages: self._final(messages, self.draft_check))
 
     async def ainvoke(self, messages):
-        return AIMessage(content=self._final(messages, self.final_text))
+        # final_text가 목록이면 부를 때마다 하나씩 꺼낸다(빈 답 뒤 재시도 같은 경우)
+        value = self.final_text.pop(0) if isinstance(self.final_text, list) else self.final_text
+        return AIMessage(content=self._final(messages, value), response_metadata={"finish_reason": "length"})
 
     def _final(self, messages, value):
         self.final_messages = messages
@@ -302,6 +304,27 @@ async def test_comment_suggestion_follows_comment_target(client):
     dc = final(await run("점검해줘", chat, request_type="duplicate_check"))["draft_check"]
 
     assert (dc["suggestion"], dc["comment_post_id"]) == ("comment", real)
+
+
+async def test_empty_final_answer_is_retried(client):
+    post_id = add_post()
+    chat = ScriptedChat([calls(("get_post", {"post_id": post_id}))], final_text=["", "두 번째에 나온 답"])
+
+    result = final(await run("요약", chat, request_type="comment_summary"))
+
+    assert (result["status"], result["answer"]) == ("completed", "두 번째에 나온 답")
+
+
+async def test_answer_that_stays_empty_is_a_failure_not_a_blank(client):
+    post_id = add_post()
+    chat = ScriptedChat([calls(("get_post", {"post_id": post_id}))], final_text="")
+
+    events = await run("요약", chat, request_type="comment_summary")
+
+    result = final(events)
+    assert result["status"] == "failed" and "EmptyAnswer" in result["answer"]
+    saved, _ = stored_run(events[0]["run_id"])
+    assert saved.status == "failed" and saved.final_answer
 
 
 async def test_final_llm_failure_still_reports_tools(client):
