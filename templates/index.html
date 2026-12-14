@@ -174,5 +174,70 @@
         </dialog>
       </section>
     </template>
+    <template id="post">
+      <div class="thread">
+        <a href="/" class="back"
+          ><svg class="icon" aria-hidden="true">
+            <use href="/static/icons.svg#back" /></svg
+          >질문 목록</a
+        >
+        <article class="panel sheet stack">
+          <header id="post-header"></header>
+          <p class="prose" id="body"></p>
+          <div id="position" class="position"></div>
+          <section class="analysis">
+            <button
+              id="analyze"
+              class="secondary"
+              aria-expanded="false"
+              aria-controls="analysis"
+            >
+              <svg class="icon" aria-hidden="true">
+                <use href="/static/icons.svg#spark" />
+              </svg>
+              AI 분석
+            </button>
+            <p id="analysis-error" class="error" role="alert"></p>
+            <div id="analysis" class="result" aria-live="polite" hidden></div>
+          </section>
+        </article>
+        <section class="panel sheet" id="comments">
+          <div class="bar">
+            <h2>댓글 <em id="comment-count"></em></h2>
+            <button
+              id="summarize"
+              class="secondary"
+              aria-expanded="false"
+              aria-controls="summary"
+            >
+              <svg class="icon" aria-hidden="true">
+                <use href="/static/icons.svg#spark" />
+              </svg>
+              AI 요약
+            </button>
+          </div>
+          <p id="summary-error" class="error" role="alert"></p>
+          <div id="summary" class="result" aria-live="polite" hidden></div>
+          <div id="replies" aria-live="polite"></div>
+          <form class="stack" id="comment">
+            <label
+              >닉네임<input name="author" autocomplete="nickname" required
+            /></label>
+            <label
+              >댓글 내용<textarea
+                name="body"
+                rows="4"
+                placeholder="이 질문에 대한 생각을 나눠 주세요."
+                required
+              ></textarea>
+            </label>
+            <p id="comment-error" role="alert" class="error"></p>
+            <div class="actions">
+              <button class="primary">댓글 등록</button>
+            </div>
+          </form>
+        </section>
+      </div>
+    </template>
   </body>
 </html>

@@ -819,3 +819,136 @@ dialog::backdrop {
   height: 88%;
   border: 3px solid #16524375;
 }
+.number {
+  font-weight: 650;
+  font-size: 14px;
+  color: var(--green);
+  margin-bottom: 7px;
+}
+#post-header .tags,
+#post-header .meta {
+  margin-top: 14px;
+}
+#post-header {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 22px;
+}
+.prose {
+  white-space: pre-wrap;
+  line-height: 1.85;
+}
+.position:empty {
+  display: none;
+}
+.position details {
+  max-width: 100%;
+  font-size: 14px;
+  color: var(--muted);
+}
+.position code {
+  word-break: break-all;
+  user-select: all;
+}
+.analysis {
+  border-top: 1px solid var(--line);
+  padding-top: 22px;
+}
+.result {
+  background: #f1f8f4;
+  padding: 22px;
+  border-radius: 12px;
+  margin-top: 16px;
+}
+.result p,
+.result ul {
+  font-size: 15px;
+  margin-block: 7px;
+}
+.result h3,
+.references {
+  margin-block: 22px 8px;
+}
+.result h3:first-child {
+  margin-top: 0;
+}
+.engine {
+  background: white;
+  padding: 16px;
+  border-radius: 12px;
+  margin-top: 18px;
+}
+.engine .hint {
+  font-size: 13px;
+}
+.variation {
+  margin-top: 12px;
+  font-size: 15px;
+}
+.variation code {
+  display: block;
+  line-height: 1.8;
+  font-size: 14px;
+}
+.references {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.references a {
+  display: block;
+  margin-top: 6px;
+  color: var(--green);
+  font-size: 15px;
+}
+.references a:hover {
+  text-decoration: underline;
+}
+.references b {
+  margin-right: 9px;
+}
+#comments {
+  margin-top: 20px;
+  scroll-margin: 20px;
+}
+#replies:empty {
+  display: none;
+}
+.reply {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.reply .prose {
+  margin-top: 6px;
+  font-size: 15px;
+}
+#comment {
+  margin-top: 24px;
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
+}
+#comment [name="author"] {
+  max-width: 260px;
+}
+#comment > * + * {
+  margin-top: 14px;
+}
+@media (max-width: 600px) {
+  h1 {
+    font-size: 23px;
+  }
+  .result {
+    padding: 14px;
+  }
+  .sheet {
+    padding: 18px;
+  }
+  .attach {
+    padding: 12px;
+  }
+  .attach .actions {
+    gap: 6px;
+  }
+  .attach button {
+    padding-inline: 8px;
+  }
+}
