@@ -12,7 +12,7 @@ from src.errors import AppError
 
 MODEL = "gemini-embedding-2"
 DIMENSION = 768
-LOCAL_MODEL = "offline-lexical-v1"
+LOCAL_MODEL = "offline-lexical-v2"
 LOCAL_DIMENSION = 8192
 _ENDPOINT = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:batchEmbedContents"
 
@@ -37,13 +37,21 @@ def terms(text):
             continue
         if word not in {
             "어떻게",
+            "어떤",
+            "어떨까요",
+            "무엇",
+            "할까요",
+            "하나요",
+            "되나요",
+            "궁금해요",
+            "있어요",
+            "댓글",
             "언제",
             "방법",
             "질문",
             "알려줘",
             "찾아줘",
             "설명해줘",
-            "되나요",
             "관련",
             "체스",
             "있나요",
