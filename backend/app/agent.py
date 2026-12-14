@@ -28,13 +28,13 @@ from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
 from mcp import Client
 from pydantic import BaseModel, Field
-from sqlalchemy import func, update
+from sqlalchemy import func, select, update
 
 from app import mcp_server
 from app.config import settings
 from app.db import SessionLocal
 from app.llm import get_chat_model
-from app.models import AgentRun
+from app.models import AgentRun, Tag
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +43,8 @@ MAX_TOOL_CALLS = 10  # 한 실행에서 실제로 부르는 tool의 총수
 MAX_CALLS_PER_TOOL = 3  # 한 실행에서 같은 tool을 부르는 최대 횟수
 LLM_ATTEMPTS = 2  # Raon이 같은 말을 반복하다 한도에 걸리면 한 번 다시 부른다
 TOOL_RESULT_CHARS = 6000  # LLM에게 돌려주는 tool 결과 길이 상한
-DRAFT_TOOLS = ("detect_duplicate", "suggest_tags", "create_post_draft")  # 화면이 초안 원문을 넘기면 title, body를 원문으로 바꿔 부른다
+DRAFT_TOOLS = ("detect_duplicate", "suggest_tags", "create_post_draft")  # title, body는 LLM이 아니라 코드가 초안으로 채운다
+DRAFT_ARGS = ("title", "body")
 MIN_REASON_CHARS = 15  # 점검 결과의 설명 칸이 이보다 짧으면 다시 부른다
 KST = ZoneInfo("Asia/Seoul")
 
@@ -138,7 +139,9 @@ class DraftCheck(BaseModel):
         description="새 글 대신 댓글을 달 기존 글 ID. 같은 질문이 이미 있으면 그 글 ID, 새 글로 올리는 게 낫다면 null"
     )
     improved_title: str = Field(description="질문이 잘 드러나게 고친 제목")
-    recommended_tags: list[str] = Field(description="추천 태그 3~5개. suggest_tags 결과를 우선한다")
+    recommended_tags: list[str] = Field(
+        description="추천 태그 3~5개. suggest_tags 결과(게시판 태그)를 쓴다. suggest_tags 결과가 비었을 때만 초안의 핵심 주제로 새 태그 1~3개를 만든다"
+    )
     answer: str = Field(
         description="사용자에게 보여 줄 요약 2~4문장. comment_post_id와 같은 결론이어야 한다. 글은 [#글번호]처럼 쓴다"
     )
@@ -321,8 +324,32 @@ def _call_key(name: str, args: dict[str, Any]) -> str:
 
 
 def openai_tool(tool) -> dict[str, Any]:
-    """MCP tools/list의 tool 하나를 LLM에 넘길 function 형식으로 바꾼다."""
-    return {"type": "function", "function": {"name": tool.name, "description": tool.description or "", "parameters": tool.input_schema}}
+    """MCP tools/list의 tool 하나를 LLM에 넘길 function 형식으로 바꾼다.
+
+    초안 tool은 title, body를 schema에서 뺀다. 실행 때 act가 초안을 넣는다. Raon은 긴 초안을 인자로 옮겨 적는 데
+    10초 넘게 걸렸다(같은 초안이 요청에 있어도 옮기지 않으면 0.2초).
+    """
+    parameters, description = tool.input_schema, tool.description or ""
+    if tool.name in DRAFT_TOOLS:
+        parameters = {
+            **parameters,
+            "properties": {k: v for k, v in parameters.get("properties", {}).items() if k not in DRAFT_ARGS},
+            "required": [r for r in parameters.get("required", []) if r not in DRAFT_ARGS],
+        }
+        description += "\n초안(제목, 본문)은 시스템이 넣으므로 인자로 옮기지 않는다."
+    return {"type": "function", "function": {"name": tool.name, "description": description, "parameters": parameters}}
+
+
+def draft_from_request(request: str) -> dict[str, str]:
+    """화면이 초안 원문을 넘기지 않은 요청에서 초안을 꺼낸다. "제목:" 줄과 "본문:" 뒤를 쓰고, "본문:"이 없으면 요청 전체가 본문이다."""
+    title_line = re.search(r"(?m)^\s*제목\s*:\s*(.*)$", request)
+    title = title_line.group(1).strip() if title_line else ""
+    body_start = re.search(r"본문\s*:\s*", request)
+    body = request[body_start.end():].strip() if body_start else ""
+    return {
+        "title": "" if title in ("(없음)", "없음") else title[:200],
+        "body": (body or request.strip())[:20000],
+    }
 
 
 # ---------- 그래프 ----------
@@ -417,7 +444,7 @@ def build_graph(
         allowed = TYPE_TOOLS[state["request_type"]]
         for tc in state["messages"][-1].tool_calls:
             name, args = tc["name"], tc["args"]
-            if state.get("draft") and name in DRAFT_TOOLS:  # 판정 입력은 LLM이 옮겨 쓴 것이 아니라 사용자가 쓴 그대로
+            if name in DRAFT_TOOLS:  # 판정 입력은 LLM이 옮겨 쓴 것이 아니라 사용자가 쓴 그대로
                 args = {**args, "title": state["draft"]["title"], "body": state["draft"]["body"]}
             executed = [c for c in calls if c["status"] != "blocked"]
             blocked = None
@@ -473,7 +500,7 @@ def build_graph(
         try:
             if request_type == "duplicate_check":
                 check = await _draft_check_with_retry(final_chat, messages)
-                draft_check = clean_draft_check(check, seen_posts(calls))
+                draft_check = clean_draft_check(check, seen_posts(calls), board_tag_names())
                 answer = draft_check["answer"]
             elif request_type == "writing_help" and (built := writing_help_answer(calls)):
                 answer = built  # 생성 tool 결과를 LLM이 옮기며 내용을 더하지 않게 코드가 만든다
@@ -552,7 +579,12 @@ def writing_help_answer(calls: list[dict[str, Any]]) -> str | None:
         lines += [f"{i}. {heading}" for i, heading in enumerate(draft["outline"], 1)]
     else:
         lines.append("**본문 구성:** 소제목을 만들지 못했습니다.")
-    tags = ", ".join(draft["tags"]) or "게시판의 태그 중 맞는 것을 찾지 못했습니다."
+    if draft["tags"]:
+        tags = ", ".join(draft["tags"])
+    elif draft.get("new_tags"):
+        tags = "게시판에 맞는 태그가 없어 새 태그를 제안합니다. " + ", ".join(f"{t}(새 태그)" for t in draft["new_tags"])
+    else:
+        tags = "게시판의 태그 중 맞는 것을 찾지 못했습니다."
     lines += ["", f"**추천 태그:** {tags}"]
 
     duplicates = [c["output"] for c in calls if c["name"] == "detect_duplicate" and c["status"] == "ok"]
@@ -635,8 +667,16 @@ def link_post_mentions(text: str, seen: dict[int, str]) -> str:
     return text
 
 
-def clean_draft_check(check: DraftCheck, seen: dict[int, str]) -> dict[str, Any]:
-    """tool 결과에 없는 글은 버리고 제목은 실제 제목으로 바꾼다. 댓글 대상 글이 있으면 댓글, 없으면 새 글을 제안한다."""
+def board_tag_names() -> list[str]:
+    with SessionLocal() as db:
+        return list(db.scalars(select(Tag.name)))
+
+
+def clean_draft_check(check: DraftCheck, seen: dict[int, str], board_tags: list[str]) -> dict[str, Any]:
+    """tool 결과에 없는 글은 버리고 제목은 실제 제목으로 바꾼다. 댓글 대상 글이 있으면 댓글, 없으면 새 글을 제안한다.
+
+    추천 태그에 게시판 태그가 하나라도 있으면 그것만 남기고, 하나도 없을 때만 새 태그를 남겨 new_tags로 표시한다.
+    """
     data = check.model_dump()
     for key in ("answer", "duplicate_reason", "suggestion_reason"):
         data[key] = link_post_mentions(data[key], seen)
@@ -644,7 +684,8 @@ def clean_draft_check(check: DraftCheck, seen: dict[int, str]) -> dict[str, Any]
     if data["comment_post_id"] not in seen:  # 지어낸 글 번호
         data["comment_post_id"] = None
     data["suggestion"] = "comment" if data["comment_post_id"] is not None else "new_post"
-    data["recommended_tags"] = list(dict.fromkeys(t.strip().lstrip("#") for t in data["recommended_tags"] if t.strip()))
+    existing, new = mcp_server.split_new_tags(data["recommended_tags"], board_tags)
+    data["recommended_tags"], data["new_tags"] = (existing, []) if existing else (new, new)
     return data
 
 
@@ -661,12 +702,13 @@ def summarize_output(name: str, output: Any) -> str | None:
         head = f"중복 가능성 {output['level']}, " if name == "detect_duplicate" else ("근거 약함, " if output["below_threshold"] else "")
         return head + ", ".join(f"#{p['post_id']}({p['similarity']:.2f})" for p in posts[:5])
     if name == "suggest_tags":
-        return ", ".join(t["name"] for t in output["tags"])
+        return ", ".join(t["name"] for t in output["tags"]) or "맞는 게시판 태그 없음"
     if name == "summarize_thread":
         state = "답 있음" if output["resolved"] else "답 없음"
         return f"#{output['post_id']} {output['title']} (의견 {len(output['positions'])}명, {state})"
     if name == "create_post_draft":
-        return f"제목: {output['title']} / 태그: {', '.join(output['tags'])}"
+        tags = output["tags"] or [f"{t}(새)" for t in output.get("new_tags", [])]
+        return f"제목: {output['title']} / 태그: {', '.join(tags) or '없음'}"
     if name == "tag_stats":
         return f"글 {output['post_count']}개: " + ", ".join(f"{t['name']} {t['posts']}" for t in output["tags"][:6])
     if name == "search_comments":
@@ -729,7 +771,11 @@ async def run_agent(
                 tool_specs = {t.name: openai_tool(t) for t in (await client.list_tools()).tools}
                 final_chat = None if chat else get_chat_model(reasoning_effort=settings.agent_final_reasoning_effort)
                 graph = build_graph(client, tool_specs, run_id, chat or get_chat_model(), final_chat)
-                initial: AgentState = {"request": request, "requested_type": request_type, "draft": draft}
+                initial: AgentState = {
+                    "request": request,
+                    "requested_type": request_type,
+                    "draft": draft or draft_from_request(request),
+                }
                 async for part in graph.astream(initial, stream_mode="custom", version="v2"):
                     queue.put_nowait(record(part["data"]))
         except Exception as e:

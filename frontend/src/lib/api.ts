@@ -70,6 +70,8 @@ export type DraftCheck = {
   suggestion_reason: string
   improved_title: string
   recommended_tags: string[]
+  /** recommended_tags 중 게시판에 없는 새 태그. 맞는 게시판 태그가 하나도 없을 때만 채워진다 */
+  new_tags: string[]
   answer: string
 }
 

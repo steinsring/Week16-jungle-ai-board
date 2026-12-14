@@ -35,6 +35,7 @@ export function DraftCheckView({ result, onApplyTitle, onApplyTags }: Props) {
     )
   }
   const level = LEVELS[check.duplicate_level]
+  const newTags = new Set(check.new_tags ?? [])
 
   return (
     <Card>
@@ -97,22 +98,39 @@ export function DraftCheckView({ result, onApplyTitle, onApplyTags }: Props) {
         </Section>
 
         <Section title="추천 태그">
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex flex-wrap gap-1">
-              {check.recommended_tags.map((tag) => (
-                <Badge key={tag} variant="secondary">
-                  #{tag}
-                </Badge>
-              ))}
+          {check.recommended_tags.length > 0 ? (
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex flex-col gap-1">
+                <div className="flex flex-wrap gap-1">
+                  {check.recommended_tags.map((tag) =>
+                    newTags.has(tag) ? (
+                      <Badge key={tag} variant="outline">
+                        #{tag} · 새 태그
+                      </Badge>
+                    ) : (
+                      <Badge key={tag} variant="secondary">
+                        #{tag}
+                      </Badge>
+                    ),
+                  )}
+                </div>
+                {newTags.size > 0 && (
+                  <p className="text-muted-foreground">
+                    게시판에 맞는 태그가 없어 새 태그를 제안합니다.
+                  </p>
+                )}
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => onApplyTags(check.recommended_tags)}
+              >
+                적용
+              </Button>
             </div>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => onApplyTags(check.recommended_tags)}
-            >
-              적용
-            </Button>
-          </div>
+          ) : (
+            <p className="text-muted-foreground">추천할 태그를 찾지 못했습니다.</p>
+          )}
         </Section>
 
         {check.related_posts.length > 0 && (

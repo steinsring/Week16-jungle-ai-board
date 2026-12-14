@@ -14,7 +14,7 @@ from app import embedding, mcp_server
 from app.config import settings
 from app.db import SessionLocal
 from app.embedding import document_input
-from app.mcp_server import DUPLICATE_HIGH, DUPLICATE_POSSIBLE, RUN_ID_META_KEY, draft_document, headings, mcp
+from app.mcp_server import DUPLICATE_HIGH, DUPLICATE_POSSIBLE, RUN_ID_META_KEY, draft_document, headings, mcp, split_new_tags
 from app.models import AgentRun, Chunk, Comment, Post, Tag, ToolCall
 
 pytestmark = pytest.mark.anyio
@@ -530,7 +530,7 @@ async def test_llm_is_tried_three_times_then_reported_as_llm_unavailable(mcp_cli
 async def test_create_post_draft_takes_tags_from_board_not_llm(mcp_client, cosine_embeddings, fake_chat):
     add_post("문맥 교환 비용", tags=["OS", "문맥교환"], vector=axis(0))
     chat = fake_chat(
-        mcp_server.PostDraftFields(title="문맥 교환 비용이 궁금합니다", outline=["## 상황", "궁금한 점: 비용의 정체"])
+        mcp_server.PostDraftFields(title="문맥 교환 비용이 궁금합니다", outline=["## 상황", "궁금한 점: 비용의 정체"], new_tags=["새태그"])
     )
 
     result = await mcp_client.call_tool("create_post_draft", {"body": "cos=0.9 문맥 교환 비용이 헷갈립니다"})
@@ -539,6 +539,8 @@ async def test_create_post_draft_takes_tags_from_board_not_llm(mcp_client, cosin
     data = result.structured_content
     assert (data["title"], data["outline"]) == ("문맥 교환 비용이 궁금합니다", ["상황", "궁금한 점"])  # 소제목은 코드가 정리
     assert "body" not in data  # 본문은 다시 쓰지 않는다
+    assert data["new_tags"] == []  # 게시판 태그가 맞으면 LLM이 낸 새 태그는 버린다
+    assert "맞는 게시판 태그: 문맥교환, OS" in chat.inputs[0]
     assert data["tags"] == ["문맥교환", "OS"]  # suggest_tags와 같은 계산(초안에 나온 문맥교환이 1등)
     assert "제목: (없음)" in chat.inputs[0] and "cos=0.9 문맥 교환 비용이 헷갈립니다" in chat.inputs[0]
 
@@ -546,13 +548,13 @@ async def test_create_post_draft_takes_tags_from_board_not_llm(mcp_client, cosin
 async def test_draft_is_asked_again_once_when_no_heading_survives(mcp_client, cosine_embeddings, fake_chat):
     sentence = "프로세스와 스레드 차이를 공부하다가 문맥 교환 비용이 무엇인지 헷갈린다는 질문입니다."
     chat = fake_chat(
-        mcp_server.PostDraftFields(title="제목", outline=[sentence]),
-        mcp_server.PostDraftFields(title="제목", outline=["공부한 내용", "헷갈리는 점"]),
+        mcp_server.PostDraftFields(title="제목", outline=[sentence], new_tags=[]),
+        mcp_server.PostDraftFields(title="제목", outline=["공부한 내용", "헷갈리는 점"], new_tags=[]),
     )
     result = await mcp_client.call_tool("create_post_draft", {"body": "cos=0.9 초안"})
     assert result.structured_content["outline"] == ["공부한 내용", "헷갈리는 점"] and len(chat.inputs) == 2
 
-    chat = fake_chat(*[mcp_server.PostDraftFields(title="제목", outline=[sentence])] * 2)
+    chat = fake_chat(*[mcp_server.PostDraftFields(title="제목", outline=[sentence], new_tags=[])] * 2)
     result = await mcp_client.call_tool("create_post_draft", {"body": "cos=0.9 초안"})
     assert result.structured_content["outline"] == [] and len(chat.inputs) == 2  # 두 번째도 비면 빈 구성 그대로
 
@@ -566,10 +568,37 @@ async def test_draft_is_asked_again_once_when_no_heading_survives(mcp_client, co
         (["1. 상황", "2) 궁금한 점"], ["상황", "궁금한 점"]),
         (["## 문제 상황", "## 시도한 방법"], ["문제 상황", "시도한 방법"]),
         (["## 시도", "timer_sleep에서 busy waiting을 없애려고 sleep_list를 만들었습니다."], ["시도"]),
+        (["Rc와 RefCell을 써야 하나요?", "궁금한 점"], ["궁금한 점"]),
     ],
 )
 def test_outline_keeps_only_headings(outline, expected):
     assert headings(outline) == expected
+
+
+async def test_create_post_draft_proposes_new_tags_only_when_no_board_tag_fits(mcp_client, cosine_embeddings, fake_chat):
+    add_post("먼 글", tags=["OS", "Docker"], vector=axis(5))  # 유사도가 낮아 태그 후보가 아니다
+    chat = fake_chat(
+        mcp_server.PostDraftFields(title="HPA가 파드를 늘리지 않습니다", outline=["문제"], new_tags=["#쿠버네티스", "HPA", "hpa", "docker"])
+    )
+
+    result = await mcp_client.call_tool("create_post_draft", {"body": "cos=0.1 쿠버네티스 HPA가 파드를 늘리지 않습니다"})
+
+    data = result.structured_content
+    assert "맞는 게시판 태그: 없음" in chat.inputs[0]
+    # 대소문자만 다른 게시판 태그(docker)는 게시판 이름으로, 나머지는 새 태그로
+    assert (data["tags"], data["new_tags"]) == (["Docker"], ["쿠버네티스", "HPA"])
+
+
+@pytest.mark.parametrize(
+    ("candidates", "expected"),
+    [
+        (["#쿠버네티스", " HPA ", "hpa"], ([], ["쿠버네티스", "HPA"])),
+        (["os", "Docker 컨테이너"], (["OS"], ["Docker컨테이너"])),
+        (["a" * 21, "", "#", "t1", "t2", "t3", "t4"], ([], ["t1", "t2", "t3"])),  # 20자 넘음, 빈 칸 버림, 3개까지
+    ],
+)
+def test_split_new_tags(candidates, expected):
+    assert split_new_tags(candidates, ["OS", "Docker"]) == expected
 
 
 async def test_create_post_draft_stops_before_llm_when_embedding_fails(mcp_client, monkeypatch, fake_chat):

@@ -8,6 +8,7 @@ from contextlib import aclosing
 from typing import Any
 
 import pytest
+from mcp import Client
 from langchain_core.messages import AIMessage
 from sqlalchemy import select
 
@@ -594,13 +595,39 @@ async def test_draft_tools_get_the_screen_draft_not_the_llm_paraphrase(client):
     assert [log.input for log in logs] == [{**draft, "limit": 3}, draft]
 
 
-async def test_without_draft_llm_args_are_used(client):
-    args = {"title": "질문", "body": "본문"}
-    chat = ScriptedChat([calls(("detect_duplicate", args))])
+async def test_without_screen_draft_the_draft_comes_from_request_text(client):
+    chat = ScriptedChat([calls(("detect_duplicate", {"title": "LLM이 지은 제목", "body": "LLM이 옮긴 본문", "limit": 3}))])
+    request = "이 초안을 점검해 줘.\n제목: 문맥 교환 비용\n본문:\n스레드 전환이 왜 싼지 궁금합니다."
 
-    events = await run("이 질문 올려도 돼? 질문: 본문", chat, request_type="duplicate_check")
+    events = await run(request, chat, request_type="duplicate_check")
 
-    assert [e["args"] for e in events if e["type"] == "tool_started"] == [args]
+    [args] = [e["args"] for e in events if e["type"] == "tool_started"]
+    assert args == {"title": "문맥 교환 비용", "body": "스레드 전환이 왜 싼지 궁금합니다.", "limit": 3}  # LLM 인자는 버린다
+
+
+@pytest.mark.parametrize(
+    ("request_text", "expected"),
+    [
+        ("제목: 문맥 교환\n본문: 비용이 궁금합니다", {"title": "문맥 교환", "body": "비용이 궁금합니다"}),
+        ("제목: (없음)\n태그: (없음)\n본문:\n초안 본문", {"title": "", "body": "초안 본문"}),  # "AI로 점검" 요청 모양
+        ("제목과 태그를 추천해줘: 스레드 풀이 궁금합니다", {"title": "", "body": "제목과 태그를 추천해줘: 스레드 풀이 궁금합니다"}),
+        ("본문:", {"title": "", "body": "본문:"}),  # 본문이 비면 요청 전체
+    ],
+)
+def test_draft_from_request(request_text, expected):
+    assert agent.draft_from_request(request_text) == expected
+
+
+async def test_draft_tools_are_offered_without_title_and_body(client):
+    async with Client(mcp_server.mcp) as c:
+        specs = {t.name: agent.openai_tool(t) for t in (await c.list_tools()).tools}
+
+    for name in agent.DRAFT_TOOLS:
+        params = specs[name]["function"]["parameters"]
+        assert not {"title", "body"} & set(params["properties"]) and not {"title", "body"} & set(params.get("required", []))
+        assert "시스템이 넣으므로" in specs[name]["function"]["description"]
+    assert "limit" in specs["detect_duplicate"]["function"]["parameters"]["properties"]
+    assert "post_id" in specs["get_post"]["function"]["parameters"]["properties"]  # 다른 tool은 그대로
 
 
 async def test_thin_draft_check_reasons_are_retried(client):
@@ -670,7 +697,9 @@ def test_step_log_summaries_for_generative_tools():
 
 
 def draft_fields(**overrides):
-    return mcp_server.PostDraftFields(**({"title": "문맥 교환 비용이 헷갈립니다", "outline": ["공부한 내용", "헷갈리는 점"]} | overrides))
+    return mcp_server.PostDraftFields(
+        **({"title": "문맥 교환 비용이 헷갈립니다", "outline": ["공부한 내용", "헷갈리는 점"], "new_tags": []} | overrides)
+    )
 
 
 async def test_writing_help_answer_is_built_from_tool_results_without_final_llm(client, monkeypatch):
@@ -689,7 +718,7 @@ async def test_writing_help_answer_is_built_from_tool_results_without_final_llm(
         "1. 공부한 내용",
         "2. 헷갈리는 점",
         "",
-        "**추천 태그:** 게시판의 태그 중 맞는 것을 찾지 못했습니다.",
+        "**추천 태그:** 게시판의 태그 중 맞는 것을 찾지 못했습니다.",  # 새 태그 후보도 없었다
         "",
         "**비슷한 기존 글:** 올리기 전에 같은 내용이 있는지 확인해 보세요.",
         f"- [#{similar}] 문맥 교환 비용 (유사도 1.00)",
@@ -732,3 +761,24 @@ class _StructuredFake:
 
     def invoke(self, messages):
         return self.value
+
+
+def test_writing_help_answer_marks_new_tags():
+    output = {"title": "제목", "outline": ["문제"], "tags": [], "new_tags": ["쿠버네티스", "HPA"]}
+    answer = agent.writing_help_answer([{"name": "create_post_draft", "status": "ok", "output": output}])
+    assert "**추천 태그:** 게시판에 맞는 태그가 없어 새 태그를 제안합니다. 쿠버네티스(새 태그), HPA(새 태그)" in answer
+
+
+@pytest.mark.parametrize(
+    ("recommended", "tags", "new_tags"),
+    [
+        (["#os", "쿠버네티스"], ["OS"], []),  # 게시판 태그가 하나라도 있으면 그것만
+        (["쿠버네티스", "HPA"], ["쿠버네티스", "HPA"], ["쿠버네티스", "HPA"]),  # 하나도 없을 때만 새 태그
+        ([], [], []),
+    ],
+)
+def test_draft_check_keeps_new_tags_only_when_no_board_tag_fits(recommended, tags, new_tags):
+    check = draft_check("유사도 0.5로 다른 질문이라 새 글이 낫다", "비슷한 글이 없어 새 글이 낫다", None)
+    check.recommended_tags = recommended
+    data = agent.clean_draft_check(check, {}, ["OS", "Docker"])
+    assert (data["recommended_tags"], data["new_tags"]) == (tags, new_tags)
