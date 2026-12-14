@@ -1,0 +1,20 @@
+import { $, el, link } from "./ui.js";
+
+const path = location.pathname;
+$(path === "/assistant" ? "#assistant" : "#questions").setAttribute(
+  "aria-current",
+  "page",
+);
+
+try {
+  if (path === "/") await import("./home.js");
+} catch (error) {
+  $("main").replaceChildren(
+    el(
+      "div",
+      "panel empty",
+      el("p", "error", error.message),
+      link("/", "button", "질문 목록으로"),
+    ),
+  );
+}

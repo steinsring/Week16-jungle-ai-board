@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 244" fill="none">
+  <defs>
+    <linearGradient id="white"><stop stop-color="#fff"/><stop offset=".55" stop-color="#fffff7"/><stop offset="1" stop-color="#acd9c9"/></linearGradient>
+    <linearGradient id="green"><stop stop-color="#40b495"/><stop offset=".66" stop-color="#09775d"/><stop offset="1" stop-color="#005c49"/></linearGradient>
+    <linearGradient id="gold"><stop stop-color="#ffe1a2"/><stop offset=".55" stop-color="#ffc45e"/><stop offset="1" stop-color="#ef9133"/></linearGradient>
+    <pattern id="tiles" patternUnits="userSpaceOnUse" width="84" height="84"><rect width="84" height="84" fill="#f9fff8"/><path d="M0 0h42v42H0zm42 42h42v42H42Z" fill="#7ac9af"/></pattern>
+    <path id="sparkle" d="M0-12Q0-1 10 0 0 1 0 12 0 1-10 0 0-1 0-12"/>
+  </defs>
+  <circle cx="247" cy="150" r="137" fill="#c4ecdc"/>
+  <g transform="translate(232 177) matrix(.94 .34 -.7 .47 0 0)">
+    <rect x="-173" y="-146" width="346" height="345" rx="11" fill="#258d74"/>
+    <rect x="-173" y="-173" width="346" height="346" rx="11" fill="url(#tiles)" stroke="#effff6" stroke-width="5"/>
+  </g>
+  <g transform="translate(310 68)">
+    <ellipse cx="5" cy="78" rx="41" ry="11" fill="#12523f" opacity=".17"/>
+    <g fill="url(#green)" stroke="#05654e" stroke-width="1.6" stroke-linejoin="round">
+      <path d="M-32 69Q-32 62-22 57Q-14 43-17 31L-25 24V1h11v9h8V0H6v10h8V1h11v23l-8 7Q14 43 22 57Q32 62 32 69v5c0 11-64 11-64 0z"/>
+      <rect x="-21" y="25" width="42" height="7" rx="3"/>
+      <rect x="-26" y="54" width="52" height="8" rx="4"/>
+      <path d="M-32 68q32 8 64 0"/>
+    </g>
+  </g>
+  <g transform="translate(207 25)">
+    <ellipse cx="3" cy="158" rx="63" ry="15" fill="#12523f" opacity=".2"/>
+    <g stroke="#084e40" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.7" fill="url(#white)">
+      <path d="M-30 122Q-41 96-19 87L4 67l-24 4-11 15-18-1-9-13 10-15 13-27 14-9-5-19 25 14Q53 22 40 118z"/>
+      <path fill="#165b4d" d="M-1 16q31 4 43 33t11 69H34q4-73-35-102Z"/>
+      <path d="M-21 21-10 29M-44 76l-4-5M4 67q10-7 14-17"/>
+      <path fill="#084e40" d="m-25 46 9-6q-3 9-9 6"/>
+      <path d="M-53 152Q-52 134-38 128h76q15 6 15 24v4c-9 9-97 9-106 0z"/>
+      <rect x="-43" y="116" width="86" height="14" rx="7"/>
+      <path d="M-51 149q51 9 102 0"/>
+    </g>
+  </g>
+  <g transform="translate(110 122)">
+    <ellipse cx="1" cy="79" rx="36" ry="9" fill="#12523f" opacity=".17"/>
+    <g fill="url(#gold)" stroke="#be7025" stroke-width="1.6">
+      <path d="M-28 75q0-10 10-15 8-10 7-24h22q-1 14 7 24 10 5 10 15c0 10-56 10-56 0z"/>
+      <circle cy="19" r="19"/>
+      <rect x="-18" y="33" width="36" height="7" rx="3.5"/>
+      <path d="M-26 68q26 6 52 0"/>
+    </g>
+    <path d="M-11 16q1-6 7-8" stroke="#fff3c9" stroke-width="5" stroke-linecap="round"/>
+  </g>
+  <path d="M22 125C26 74 79 52 119 62" stroke="#128566" stroke-width="2.7" stroke-dasharray="5 7" stroke-linecap="round"/>
+  <path d="m111 49 13 14-17 8" stroke="#128566" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <use href="#sparkle" x="271" y="35" fill="#f2a536"/>
+  <use href="#sparkle" x="377" y="95" fill="#268d76"/>
+  <use href="#sparkle" x="71" y="100" fill="#ffbc54"/>
+</svg>

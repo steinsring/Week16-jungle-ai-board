@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>WhyBlunder · 체스 질문 게시판</title>
+    <link rel="icon" href="/static/knight.svg" />
+    <link rel="stylesheet" href="/static/style.css" />
+    <script type="module" src="/static/app.js"></script>
+  </head>
+  <body>
+    <header class="mast">
+      <nav class="wrap" aria-label="주 메뉴">
+        <a class="brand" href="/">
+          <img src="/static/knight.svg" width="37" height="37" alt="" />
+          WhyBlunder
+        </a>
+        <a href="/" id="questions">질문 게시판</a>
+        <a href="/assistant" id="assistant">
+          <svg class="icon" aria-hidden="true">
+            <use href="/static/icons.svg#spark" />
+          </svg>
+          AI 도우미
+        </a>
+        <a class="button primary" href="/ask">
+          <svg class="icon" aria-hidden="true">
+            <use href="/static/icons.svg#edit" />
+          </svg>
+          질문하기
+        </a>
+      </nav>
+    </header>
+    <main class="wrap">
+      <noscript>게시판을 보려면 JavaScript를 켜 주세요.</noscript>
+    </main>
+    <footer class="wrap">WhyBlunder · 체스 질문 게시판</footer>
+    <template id="home">
+      <section class="hero">
+        <h1>이 수, 왜 <em>실수</em>일까요?</h1>
+        <p>궁금했던 한 수를 질문하고 함께 배워요.</p>
+        <form class="search" role="search" action="/">
+          <svg class="icon" aria-hidden="true">
+            <use href="/static/icons.svg#search" />
+          </svg>
+          <input
+            name="keyword"
+            type="search"
+            placeholder="질문 제목이나 내용 검색"
+            aria-label="검색어"
+          />
+          <button class="primary">검색</button>
+        </form>
+      </section>
+      <section aria-labelledby="list-title">
+        <div class="bar filters">
+          <h2 id="list-title">전체 질문 <em id="total"></em></h2>
+          <label class="check"
+            ><input type="checkbox" id="unanswered" /> 미답변</label
+          >
+          <details id="tag-filter">
+            <summary class="button">
+              <svg class="icon" aria-hidden="true">
+                <use href="/static/icons.svg#tag" />
+              </svg>
+              태그
+              <svg class="icon" aria-hidden="true">
+                <use href="/static/icons.svg#down" />
+              </svg>
+            </summary>
+            <form class="popover panel">
+              <label
+                >태그로 찾기<input name="tag" placeholder="태그 이름 입력"
+              /></label>
+              <div class="tags"></div>
+              <button class="primary">적용</button>
+            </form>
+          </details>
+        </div>
+        <div class="tags" id="selected"></div>
+        <div class="panel" id="list" aria-live="polite">
+          <p class="empty">질문을 불러오는 중입니다.</p>
+        </div>
+        <nav class="pages" aria-label="페이지 선택"></nav>
+      </section>
+    </template>
+  </body>
+</html>
