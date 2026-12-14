@@ -952,3 +952,51 @@ dialog::backdrop {
     padding-inline: 8px;
   }
 }
+.assistant-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.assistant-heading .icon {
+  width: 42px;
+  height: 42px;
+  padding: 9px;
+  background: var(--mint);
+  border-radius: 13px;
+  color: var(--green);
+}
+.examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.examples button {
+  font-weight: 500;
+  text-align: left;
+  background: #f5faf8;
+  color: #345e54;
+}
+.examples button:hover {
+  background: var(--mint);
+  border-color: #aacfc1;
+}
+#message button {
+  flex-shrink: 0;
+}
+#answer {
+  margin-top: 20px;
+  scroll-margin-block: 18px;
+}
+#answer h3 {
+  margin-bottom: 8px;
+}
+.tool-log {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.tool-log .bar {
+  padding-block: 6px;
+  flex-wrap: wrap;
+  font-size: 14px;
+  gap: 4px;
+}
