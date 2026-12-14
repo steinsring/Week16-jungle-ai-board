@@ -262,13 +262,20 @@ class ThinDraftCheck(RuntimeError):
         self.check = check
 
 
+NUMBERED = re.compile(r"#\s*\d+|\d+\s*번")  # 인용 꼴이 아니어도 글 번호를 든 표기("#23", "23번")
+
+
 def thin_reasons(check: "DraftCheck") -> list[str]:
     """너무 짧거나, 관련 글을 들었는데 글 번호가 하나도 없는 설명 칸."""
     cites_posts = bool(check.related_posts) or check.comment_post_id is not None
+
+    def numbered(text: str) -> bool:
+        return bool(POST_MENTION.search(text) or NUMBERED.search(text))
+
     return [
         name
         for name in ("duplicate_reason", "suggestion_reason")
-        if len(text := getattr(check, name).strip()) < MIN_REASON_CHARS or (cites_posts and not POST_MENTION.search(text))
+        if len(text := getattr(check, name).strip()) < MIN_REASON_CHARS or (cites_posts and not numbered(text))
     ]
 
 
@@ -279,6 +286,26 @@ async def _draft_check(chat: BaseChatModel, messages: list[BaseMessage]) -> "Dra
     if fields := thin_reasons(check):
         raise ThinDraftCheck(check, fields)
     return check
+
+
+async def _draft_check_with_retry(chat: BaseChatModel, messages: list[BaseMessage]) -> "DraftCheck":
+    """점검 결과를 받는다. 실패하거나 설명이 짧으면 다시 부른다.
+
+    끝내 설명이 짧은 결과밖에 없으면 그것을 쓴다. 결론 칸은 정상이라서다. 다시 부른 호출이 오류로 끝나도
+    앞에서 받은 짧은 결과가 있으면 버리지 않는다.
+    """
+    fallback: DraftCheck | None = None
+    for attempt in range(LLM_ATTEMPTS):
+        try:
+            return await _draft_check(chat, messages)
+        except ThinDraftCheck as e:
+            fallback = e.check
+            logger.warning("점검 결과의 %s, 다시 시도합니다", e)
+        except Exception:
+            if attempt == LLM_ATTEMPTS - 1 and fallback is None:
+                raise
+            logger.warning("점검 결과 LLM 호출 실패, 다시 시도합니다", exc_info=True)
+    return fallback
 
 
 def _call_key(name: str, args: dict[str, Any]) -> str:
@@ -437,10 +464,7 @@ def build_graph(
         draft_check = None
         try:
             if request_type == "duplicate_check":
-                try:
-                    check: DraftCheck = await _ainvoke_with_retry(lambda: _draft_check(final_chat, messages))
-                except ThinDraftCheck as e:  # 다시 불러도 설명이 짧으면 결론 칸은 정상이므로 그대로 쓴다
-                    check = e.check
+                check = await _draft_check_with_retry(final_chat, messages)
                 draft_check = clean_draft_check(check, seen_posts(calls))
                 answer = draft_check["answer"]
             else:

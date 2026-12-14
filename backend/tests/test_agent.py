@@ -82,6 +82,8 @@ class ScriptedChat:
         def check(messages):  # draft_check가 목록이면 부를 때마다 하나씩 꺼낸다(짧은 설명 뒤 재시도 같은 경우)
             self.draft_check_calls += 1
             value = self.draft_check.pop(0) if isinstance(self.draft_check, list) else self.draft_check
+            if isinstance(value, Exception):
+                raise value
             return self._final(messages, value)
         return _Runnable(check)
 
@@ -618,6 +620,9 @@ async def test_reason_without_post_number_is_thin_only_when_posts_are_related(cl
     real = add_post(indexed=True)
     no_number = draft_check("유사한 기존 글이 이미 게시판에 있습니다", f"[#{real}]의 댓글에 이미 답이 있다", real)
     assert agent.thin_reasons(no_number) == ["duplicate_reason"]
+    # 실제로 나온 표기(run 14): "글(23번)"도 글 번호를 든 것으로 본다
+    numbered = draft_check(f"유사도가 가장 높은 글({real}번)은 주제·본문 모두 일치합니다.", f"#{real} 댓글에 이미 답이 달려 있어 댓글이 낫다", real)
+    assert agent.thin_reasons(numbered) == []
     low = draft_check("게시판에 비슷한 글이 없다(최고 유사도 0.61)", "겹치는 글이 없어 새 글로 올리는 게 낫다", None)
     assert agent.thin_reasons(low) == []
 
@@ -631,3 +636,17 @@ async def test_thin_reasons_after_retry_are_kept(client):
 
     assert chat.draft_check_calls == 2  # 한 번 다시 불렀다
     assert result["status"] == "completed" and result["draft_check"]["duplicate_reason"] == "유사한 기존 글 있음"
+
+
+async def test_thin_check_is_kept_when_the_retry_fails(client):
+    real = add_post(indexed=True)
+    thin = draft_check("유사한 기존 글 있음", "새 글 금지", real)
+    chat = ScriptedChat(
+        [calls(("detect_duplicate", {"title": "문맥 교환", "body": "비용"}))],
+        draft_check=[thin, RuntimeError("length limit was reached")],
+    )
+
+    result = final(await run("점검해줘", chat, request_type="duplicate_check"))
+
+    # 다시 부른 호출이 실패해도 결론 칸이 정상인 첫 결과를 버리지 않는다
+    assert result["status"] == "completed" and result["draft_check"]["comment_post_id"] == real
