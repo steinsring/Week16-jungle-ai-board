@@ -3,13 +3,17 @@
   "kind": "agent",
   "input": {
    "request": "다음 초안을 게시판에 새 글로 올려도 될지 점검해 줘. 비슷한 글이 이미 있는지, 새 글과 기존 글 댓글 중 무엇이 나을지, 더 나은 제목과 태그를 알려 줘.\n\n제목: (없음)\n태그: (없음)\n본문:\n프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다.\n이 질문을 게시판에 올려도 될까요?",
-   "request_type": "duplicate_check"
+   "request_type": "duplicate_check",
+   "draft": {
+    "title": "",
+    "body": "프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다.\n이 질문을 게시판에 올려도 될까요?"
+   }
   },
-  "seconds": 10.8,
+  "seconds": 8.5,
   "output": [
    {
     "type": "started",
-    "run_id": 13,
+    "run_id": 23,
     "request": "다음 초안을 게시판에 새 글로 올려도 될지 점검해 줘. 비슷한 글이 이미 있는지, 새 글과 기존 글 댓글 중 무엇이 나을지, 더 나은 제목과 태그를 알려 줘.\n\n제목: (없음)\n태그: (없음)\n본문:\n프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다.\n이 질문을 게시판에 올려도 될까요?",
     "elapsed_ms": 0
    },
@@ -26,7 +30,7 @@
      "suggest_tags",
      "search_posts"
     ],
-    "elapsed_ms": 8
+    "elapsed_ms": 10
    },
    {
     "type": "decided",
@@ -35,7 +39,6 @@
      {
       "name": "detect_duplicate",
       "args": {
-       "title": "프로세스와 스레드 차이, 문맥 교환 비용 헷갈림",
        "body": "프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다.\n이 질문을 게시판에 올려도 될까요?"
       }
      }
@@ -47,29 +50,29 @@
      "search_posts"
     ],
     "forced": true,
-    "elapsed_ms": 5062
+    "elapsed_ms": 601
    },
    {
     "type": "tool_started",
     "name": "detect_duplicate",
     "args": {
-     "title": "프로세스와 스레드 차이, 문맥 교환 비용 헷갈림",
-     "body": "프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다.\n이 질문을 게시판에 올려도 될까요?"
+     "body": "프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다.\n이 질문을 게시판에 올려도 될까요?",
+     "title": ""
     },
-    "elapsed_ms": 5069
+    "elapsed_ms": 607
    },
    {
     "type": "tool_finished",
     "name": "detect_duplicate",
     "args": {
-     "title": "프로세스와 스레드 차이, 문맥 교환 비용 헷갈림",
-     "body": "프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다.\n이 질문을 게시판에 올려도 될까요?"
+     "body": "프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다.\n이 질문을 게시판에 올려도 될까요?",
+     "title": ""
     },
     "ok": true,
     "error": null,
-    "duration_ms": 657,
-    "summary": "중복 가능성 possible, #23(0.82), #22(0.81), #25(0.81), #62(0.76), #24(0.76)",
-    "elapsed_ms": 5726
+    "duration_ms": 542,
+    "summary": "중복 가능성 possible, #23(0.83), #25(0.81), #22(0.81), #62(0.76), #24(0.75)",
+    "elapsed_ms": 1150
    },
    {
     "type": "decided",
@@ -80,46 +83,11 @@
       "args": {
        "post_id": 23
       }
-     }
-    ],
-    "available": [
-     "detect_duplicate",
-     "get_post",
-     "suggest_tags",
-     "search_posts"
-    ],
-    "forced": false,
-    "elapsed_ms": 5945
-   },
-   {
-    "type": "tool_started",
-    "name": "get_post",
-    "args": {
-     "post_id": 23
-    },
-    "elapsed_ms": 5955
-   },
-   {
-    "type": "tool_finished",
-    "name": "get_post",
-    "args": {
-     "post_id": 23
-    },
-    "ok": true,
-    "error": null,
-    "duration_ms": 26,
-    "summary": "#23 문맥 교환(context switch) 비용에는 정확히 뭐가 드는 건가요? (댓글 3개)",
-    "elapsed_ms": 5981
-   },
-   {
-    "type": "decided",
-    "round": 3,
-    "tool_calls": [
+     },
      {
-      "name": "suggest_tags",
+      "name": "get_post",
       "args": {
-       "title": "문맥 교환(context switch) 비용에는 정확히 뭐가 드는 건가요?",
-       "body": "프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다. 구체적으로 어떤 비용이 드는지 궁금합니다."
+       "post_id": 25
       }
      }
     ],
@@ -130,29 +98,89 @@
      "search_posts"
     ],
     "forced": false,
-    "elapsed_ms": 6567
+    "elapsed_ms": 1764
+   },
+   {
+    "type": "tool_started",
+    "name": "get_post",
+    "args": {
+     "post_id": 23
+    },
+    "elapsed_ms": 1771
+   },
+   {
+    "type": "tool_finished",
+    "name": "get_post",
+    "args": {
+     "post_id": 23
+    },
+    "ok": true,
+    "error": null,
+    "duration_ms": 25,
+    "summary": "#23 문맥 교환(context switch) 비용에는 정확히 뭐가 드는 건가요? (댓글 3개)",
+    "elapsed_ms": 1797
+   },
+   {
+    "type": "tool_started",
+    "name": "get_post",
+    "args": {
+     "post_id": 25
+    },
+    "elapsed_ms": 1802
+   },
+   {
+    "type": "tool_finished",
+    "name": "get_post",
+    "args": {
+     "post_id": 25
+    },
+    "ok": true,
+    "error": null,
+    "duration_ms": 18,
+    "summary": "#25 스레드 전환이 프로세스 전환보다 빠른 이유가 TLB 때문인가요? (댓글 2개)",
+    "elapsed_ms": 1814
+   },
+   {
+    "type": "decided",
+    "round": 3,
+    "tool_calls": [
+     {
+      "name": "suggest_tags",
+      "args": {
+       "body": "프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다.\n이 질문을 게시판에 올려도 될까요?"
+      }
+     }
+    ],
+    "available": [
+     "detect_duplicate",
+     "get_post",
+     "suggest_tags",
+     "search_posts"
+    ],
+    "forced": false,
+    "elapsed_ms": 2171
    },
    {
     "type": "tool_started",
     "name": "suggest_tags",
     "args": {
-     "title": "문맥 교환(context switch) 비용에는 정확히 뭐가 드는 건가요?",
-     "body": "프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다. 구체적으로 어떤 비용이 드는지 궁금합니다."
+     "body": "프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다.\n이 질문을 게시판에 올려도 될까요?",
+     "title": ""
     },
-    "elapsed_ms": 6575
+    "elapsed_ms": 2181
    },
    {
     "type": "tool_finished",
     "name": "suggest_tags",
     "args": {
-     "title": "문맥 교환(context switch) 비용에는 정확히 뭐가 드는 건가요?",
-     "body": "프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다. 구체적으로 어떤 비용이 드는지 궁금합니다."
+     "body": "프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다.\n이 질문을 게시판에 올려도 될까요?",
+     "title": ""
     },
     "ok": true,
     "error": null,
-    "duration_ms": 484,
+    "duration_ms": 542,
     "summary": "스레드, OS, 문맥교환, 프로세스, 비용",
-    "elapsed_ms": 7059
+    "elapsed_ms": 2726
    },
    {
     "type": "decided",
@@ -165,7 +193,7 @@
      "search_posts"
     ],
     "forced": false,
-    "elapsed_ms": 9067
+    "elapsed_ms": 5971
    },
    {
     "type": "final",
@@ -173,31 +201,31 @@
      "request_type": "duplicate_check",
      "label": "중복 글 확인",
      "status": "completed",
-     "answer": "새 글로 올리기보다는 [#23]의 댓글로 이어서 질문하세요. 댓글 답변도 확인됐고, 제목과 태그는 개선된 형태처럼 제안함.",
+     "answer": "새 글로 올리기보다는 [#23]에 댓글로 질문을 이어가세요. 답변은 [#23] 댓글에 학생04와 student09가 레지스터 저장 복원 비용, TLB, 캐시, 커널 모드/스케줄러 비용을 설명했고 student11이 이해 완료 댓글도 있습니다.",
      "draft_check": {
-      "duplicate_reason": "유사한 기존 글 있음",
+      "duplicate_reason": "가장 유사한 글([#23])의 유사도가 0.833으로 'possible' 수준입니다. 초안도 같은 주제라 새 글보다 기존 글에 댓글로 이어가는 것이 적절합니다.",
       "duplicate_level": "possible",
       "related_posts": [
        {
         "post_id": 23,
         "title": "문맥 교환(context switch) 비용에는 정확히 뭐가 드는 건가요?",
-        "reason": "유사도 0.823로 가능한 중복"
+        "reason": "제목과 본문이 모두 문맥 교환 비용을 묻고 있으며, 댓글에 레지스터/TLB/캐시 간접 비용과 커널 모드·스케줄러 비용에 대한 답변이 이미 달려 있음."
        },
        {
-        "post_id": 22,
-        "title": "프로세스와 스레드의 차이를 정리해 봤습니다",
-        "reason": "유사하지만 문맥 교환 비용 질문은 아님"
+        "post_id": 25,
+        "title": "스레드 전환이 프로세스 전환보다 빠른 이유가 TLB 때문인가요?",
+        "reason": "유사하지만 주로 TLB/주소 공간 차이에 초점. 답변에 PCID 언급 있음."
        }
       ],
-      "suggestion_reason": "동일 질문이 [#23]에 이미 있고, 댓글에 TLB·캐시 간접 비용과 커널 모드/스케줄러 비용 등 답변이 있으므로 새 글보다 해당 글에 댓글로 이어 묻는 것을 권합니다.",
+      "suggestion_reason": "기존 글 [#23] 댓글에 질문 내용을 이어가고, 추가 궁금한 점을 달면 됩니다.",
       "comment_post_id": 23,
-      "improved_title": "문맥 교환 비용은 레지스터 저장 외에 어떤 항목이 있나요?",
+      "improved_title": "문맥 교환 비용의 간접 비용 부분이 헷갈려요 (캐시와 TLB)",
       "recommended_tags": [
        "문맥교환",
        "OS",
        "스레드"
       ],
-      "answer": "새 글로 올리기보다는 [#23]의 댓글로 이어서 질문하세요. 댓글 답변도 확인됐고, 제목과 태그는 개선된 형태처럼 제안함.",
+      "answer": "새 글로 올리기보다는 [#23]에 댓글로 질문을 이어가세요. 답변은 [#23] 댓글에 학생04와 student09가 레지스터 저장 복원 비용, TLB, 캐시, 커널 모드/스케줄러 비용을 설명했고 student11이 이해 완료 댓글도 있습니다.",
       "suggestion": "comment"
      },
      "references": [
@@ -206,8 +234,8 @@
        "title": "문맥 교환(context switch) 비용에는 정확히 뭐가 드는 건가요?"
       },
       {
-       "post_id": 22,
-       "title": "프로세스와 스레드의 차이를 정리해 봤습니다"
+       "post_id": 25,
+       "title": "스레드 전환이 프로세스 전환보다 빠른 이유가 TLB 때문인가요?"
       }
      ],
      "tools_used": [
@@ -218,7 +246,7 @@
       },
       {
        "tool": "get_post",
-       "calls": 1,
+       "calls": 2,
        "failed": 0
       },
       {
@@ -232,7 +260,7 @@
      "notes": [],
      "rounds": 4
     },
-    "elapsed_ms": 10824
+    "elapsed_ms": 8467
    }
   ]
  },
