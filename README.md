@@ -324,7 +324,7 @@ flowchart TD
 이 질문을 게시판에 올려도 될까요?
 ```
 
-<img src="docs/images/new-post-ai-check.png" width="800" alt="작성 화면의 AI로 점검 결과: 겹치는 글 있음, 기존 글 #23에 댓글 달기 제안, 중복 판단 유사도 0.833, 추천 제목과 태그의 적용 버튼, 관련 게시글 #23, 사용한 tool">
+<img src="docs/images/new-post-ai-check.png" width="100%" alt="작성 화면의 AI로 점검 결과: 겹치는 글 있음, 기존 글 #23에 댓글 달기 제안, 중복 판단 유사도 0.833, 추천 제목과 태그의 적용 버튼, 관련 게시글 #23, 사용한 tool">
 
 아래 표는 실행 기록 `GET /api/agent/runs/23`의 결과다. 위 캡처는 같은 입력을 화면에서 다시 실행한 것이라 문장이 조금 다르다.
 
