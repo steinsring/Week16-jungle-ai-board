@@ -94,7 +94,7 @@ class AgentDraft(BaseModel):
 
 class AgentRunRequest(BaseModel):
     request: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
-    # 화면이 목적을 아는 버튼("AI로 점검", "AI 요약")은 유형을 넘겨 분류를 건너뛴다
+    # 목적이 정해진 버튼("AI로 점검", "AI 요약")은 요청에 유형을 담아 보낸다. 있으면 분류를 건너뛴다
     request_type: AgentRequestType | None = None
     draft: AgentDraft | None = None  # "AI로 점검"이 넘긴다
 

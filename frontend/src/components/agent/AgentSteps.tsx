@@ -15,7 +15,7 @@ import { Spinner } from "@/components/ui/spinner"
 import type { AgentEvent } from "@/lib/api"
 
 const CLASSIFIED_BY = {
-  screen: "화면 지정",
+  screen: "지정됨",
   llm: "LLM 분류",
   fallback: "분류 실패",
 } as const

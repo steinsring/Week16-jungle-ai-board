@@ -3,7 +3,7 @@
     classify ──▶ decide ──(tool을 골랐다)──▶ act ──▶ decide …
                    └──(충분하다 / 한도)──▶ finalize ──▶ 끝
 
-- classify: 요청 유형을 정한다. 화면이 유형을 넘기면 LLM을 부르지 않는다.
+- classify: 요청 유형을 정한다. 요청에 유형이 지정되어 있으면 LLM을 부르지 않는다.
 - decide:   LLM이 이 유형에 허락된 tool 중에서 부를 것을 고른다. 첫 라운드는 tool 호출을 강제한다.
 - act:      고른 tool을 MCP 클라이언트로 부른다. 같은 인자 재호출, tool별 횟수 초과는 실행하지 않고 막는다.
 - finalize: 모은 결과로 최종 답변을 만든다. 사용한 tool, 실패, 한도 알림은 코드가 실행 기록에서 붙인다.
@@ -368,7 +368,7 @@ def build_graph(
     async def classify(state: AgentState) -> AgentState:
         emit = get_stream_writer()
         if state.get("requested_type"):
-            request_type, by, reason = state["requested_type"], "screen", "화면에서 유형을 지정했다"
+            request_type, by, reason = state["requested_type"], "screen", "요청에 유형이 지정되어 분류를 건너뛰었다"
         else:
             try:
                 c = await _ainvoke_with_retry(

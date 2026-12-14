@@ -76,7 +76,7 @@ class ScriptedChat:
         if schema is Classification:
             def classify(messages):
                 if self.classification is None:
-                    raise AssertionError("화면이 유형을 지정하면 분류 LLM을 부르지 않아야 한다")
+                    raise AssertionError("요청에 유형이 지정되면 분류 LLM을 부르지 않아야 한다")
                 return self.classification
             return _Runnable(classify)
         assert schema is DraftCheck

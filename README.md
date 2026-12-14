@@ -282,7 +282,7 @@ LangGraph `StateGraph`로 노드 4개짜리 그래프를 직접 설계했다(`ba
 
 ```mermaid
 flowchart TD
-    IN(["요청"]) --> CLS["classify<br/>화면이 정한 유형, 아니면 LLM 분류"]
+    IN(["요청"]) --> CLS["classify<br/>요청한 유형, 없으면 LLM 분류"]
     CLS --> DEC{"decide"}
     DEC -- "LLM이 tool을 고름<br/>첫 라운드는 반드시 고름" --> ACT["act<br/>호출마다 검사한 뒤 MCP tools/call"]
     ACT --> DEC
@@ -302,7 +302,7 @@ flowchart TD
 
 | 과제 필수 항목 | 지키는 곳 |
 | --- | --- |
-| 사용자 요청 유형 분류 | `classify` (LLM 구조화 출력, 화면이 정한 유형) |
+| 사용자 요청 유형 분류 | `classify` (LLM 구조화 출력, 또는 요청한 유형: "AI로 점검", "AI 요약" 버튼이 요청에 담아 보낸 유형) |
 | RAG 검색 또는 MCP tool 최소 1회 호출 | `decide`의 첫 라운드 `tool_choice="required"`, "기타"도 게시판 질문으로 처리 |
 | 최대 반복 횟수 | `decide`: 5라운드, tool 10개 |
 | 같은 tool 무한 반복 방지 | `act`: 같은 인자 재호출 차단, tool별 3회 제한 |
