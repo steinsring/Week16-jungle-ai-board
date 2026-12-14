@@ -90,6 +90,17 @@ API 테스트: `cd backend && uv run pytest` (Docker의 `board_test` DB를 쓴�
 
 Agent를 부르는 화면은 모두 실행 단계(분류, 라운드별 tool 선택, tool 결과, 차단, 한도)를 도착하는 대로 보여 주고, 끝나면 사용한 tool, 실패한 tool과 이유, 알림, 참고 게시글 링크를 보여 준다.
 
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/board-list.png" alt="게시글 목록: 제목, 작성자, 작성일, 댓글 수, 태그"><br><sub>게시글 목록</sub></td>
+    <td width="50%"><img src="docs/images/post-ai-summary.png" alt="게시글 상세에서 AI 요약을 누른 결과: 사람별 의견 요약과 사용한 tool summarize_thread"><br><sub>게시글 상세의 "AI 요약" (<code>summarize_thread</code>)</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/assistant-rag.png" alt="RAG 질문: SO_REUSEADDR 질문의 답변, 참고 게시글 #16, 검색된 글 5개와 유사도"><br><sub>RAG 질문: 답변, 참고 게시글, 검색된 글과 유사도("답에 사용" 표시)</sub></td>
+    <td><img src="docs/images/assistant-agent.png" alt="Agent 요청: 운영자 보조로 분류되어 search_posts, search_comments를 부른 실행 단계 로그"><br><sub>Agent 요청: 분류, 라운드별 tool 선택과 결과, 걸린 시간</sub></td>
+  </tr>
+</table>
+
 ## API 목록
 
 | Method | Path | 역할 | 상태 |
@@ -394,6 +405,10 @@ flowchart TD
     G --> O
     H --> O
 ```
+
+"AI로 점검"에서 새 태그가 나온 모습(쿠버네티스 HPA 초안):
+
+<img src="docs/images/new-tags.png" width="640" alt="추천 태그: #Kubernetes, #HPA, #metrics-server가 새 태그로 표시되고, 게시판에 맞는 태그가 없어 새 태그를 제안한다는 안내">
 - **생성 tool을 재 본 결과:** 같은 입력을 여러 번 돌려 확인했다.
   - 요약: 글 3개를 3번씩, 9번 모두 성공했다. 재시도는 2번 있었고, 가장 오래 걸린 것이 8.7초다. 9번 모두 댓글 단 사람을 빠짐없이 넣었다. 하지만 같은 글의 `resolved`가 9번 중 3번 뒤집혔다.
   - 초안: 처음에는 다듬은 본문도 냈다. 그런데 6번 중 4번은 초안에 없는 이해("가벼운 문맥 교환을 수행한다고 이해했는데")나 요청을 더했거나, 원문의 인과를 바꿨다. 과제 표도 "제목, 본문 구조, 태그"까지라 본문을 뺐다.
@@ -748,7 +763,9 @@ LLM은 각본대로 답하는 가짜 모델로 바꾸고, tool은 진짜 MCP 서
 | 추천 태그 | 문맥교환, OS, 스레드 |
 | 사용한 tool 목록 | detect_duplicate 1회, get_post 2회, suggest_tags 1회 (실패 0, 차단 0) |
 
-화면에서는 이 결과가 "AI로 점검" 패널에 나온다. 제목과 태그에는 [적용] 버튼이 붙고, 관련 글은 링크로 열린다. 댓글이 제안되면 "#23 글로 가기" 버튼이 함께 나온다. 사용자가 제안을 적용한 뒤 저장하면 시나리오 6단계가 끝난다.
+화면에서는 이 결과가 "AI로 점검" 패널에 나온다. 아래는 같은 입력을 작성 화면에서 다시 실행한 모습이다(LLM이 쓰는 문장은 실행마다 조금씩 다르다). 제목과 태그의 [적용]을 누르고 저장하면 시나리오 6단계가 끝난다.
+
+<img src="docs/images/new-post-ai-check.png" width="640" alt="작성 화면의 AI로 점검 결과: 겹치는 글 있음, 기존 글 #23에 댓글 달기 제안, 중복 판단 유사도 0.833, 추천 제목과 태그의 적용 버튼, 관련 게시글 #23, 사용한 tool">
 
 **같은 입력을 여러 번 돌린 결과.** 처음 6번에서 흔들림을 보고 두 가지를 고쳤다. 하나는 tool에 초안 원문을 넣는 것이고(4. act), 다른 하나는 짧은 설명 칸을 다시 부르는 것이다(5. finalize). 고친 뒤 다시 5번 돌렸다.
 
