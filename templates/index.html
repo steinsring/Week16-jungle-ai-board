@@ -83,5 +83,96 @@
         <nav class="pages" aria-label="페이지 선택"></nav>
       </section>
     </template>
+    <template id="ask">
+      <section class="thread">
+        <a href="/" class="back"
+          ><svg class="icon" aria-hidden="true">
+            <use href="/static/icons.svg#back" /></svg
+          >질문 목록</a
+        >
+        <form class="panel sheet stack" id="write">
+          <h1>질문하기</h1>
+          <label
+            >닉네임<input
+              name="author"
+              autocomplete="nickname"
+              placeholder="게시판에서 사용할 이름"
+              required
+          /></label>
+          <label
+            >제목<input
+              name="title"
+              placeholder="어떤 점이 궁금한가요?"
+              required
+          /></label>
+          <label
+            >내용<textarea
+              name="body"
+              rows="7"
+              placeholder="상황과 그 수를 둔 이유를 적어 주세요."
+              required
+            ></textarea>
+          </label>
+          <div>
+            <div class="bar">
+              <label for="tags">태그 <small>선택</small></label>
+              <button class="secondary" type="button" id="suggest">
+                <svg class="icon" aria-hidden="true">
+                  <use href="/static/icons.svg#spark" /></svg
+                >AI 태그 추천
+              </button>
+            </div>
+            <input
+              id="tags"
+              placeholder="쉼표로 구분해 주세요. 예) 오프닝, 퀸"
+            />
+            <p id="suggest-status" role="status" class="hint"></p>
+            <div class="tags" id="candidates"></div>
+          </div>
+          <details class="attach">
+            <summary>
+              <svg class="icon" aria-hidden="true">
+                <use href="/static/icons.svg#board" />
+              </svg>
+              포지션 첨부 <small>선택</small
+              ><svg class="icon" aria-hidden="true">
+                <use href="/static/icons.svg#down" />
+              </svg>
+            </summary>
+            <label
+              >수를 두기 전 FEN
+              <textarea
+                id="fen"
+                rows="2"
+                placeholder="기물 배치부터 수 번호까지 전체 FEN을 붙여넣으세요."
+                spellcheck="false"
+              ></textarea>
+            </label>
+            <div class="actions">
+              <button type="button" id="example">시작 위치 예시</button>
+              <button type="button" id="detach">첨부 해제</button>
+              <button type="button" id="validate" class="secondary">
+                보드 보기
+              </button>
+            </div>
+            <p id="board-error" class="error" role="alert"></p>
+            <div id="editor"></div>
+          </details>
+          <p id="submit-error" role="alert" class="error"></p>
+          <div class="actions">
+            <a class="button" href="/">취소</a>
+            <button class="primary" type="submit">질문 등록</button>
+          </div>
+        </form>
+        <dialog aria-labelledby="promotion-title">
+          <h2 id="promotion-title">승격할 기물 선택</h2>
+          <form method="dialog" class="actions">
+            <button value="q">퀸</button><button value="r">룩</button
+            ><button value="b">비숍</button><button value="n">나이트</button>
+            <button value="">취소</button>
+          </form>
+        </dialog>
+      </section>
+    </template>
   </body>
 </html>

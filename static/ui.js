@@ -95,3 +95,20 @@ export function references(refs) {
   }
   return group;
 }
+
+// Keep the label and error region accessible while preventing duplicate submissions.
+export async function run(button, error, action) {
+  if (button.disabled) return;
+  const label = [...button.childNodes];
+  button.disabled = true;
+  button.textContent = "처리 중…";
+  error.textContent = "";
+  try {
+    await action();
+  } catch (e) {
+    error.textContent = e.message;
+  } finally {
+    button.disabled = false;
+    button.replaceChildren(...label);
+  }
+}

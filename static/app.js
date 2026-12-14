@@ -8,6 +8,7 @@ $(path === "/assistant" ? "#assistant" : "#questions").setAttribute(
 
 try {
   if (path === "/") await import("./home.js");
+  if (path === "/ask") await import("./ask.js");
 } catch (error) {
   $("main").replaceChildren(
     el(
