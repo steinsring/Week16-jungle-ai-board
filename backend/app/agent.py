@@ -18,7 +18,7 @@ import logging
 import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Literal, TypedDict
 from zoneinfo import ZoneInfo
 
@@ -73,23 +73,23 @@ TYPE_GUIDES: dict[str, str] = {
     "정말 같은 질문인지, 댓글에 이미 답이 있는지 확인한다. ③ suggest_tags로 태그 후보를 받는다.",
     "writing_help": "suggest_tags로 태그 후보를 받고, 필요하면 detect_duplicate로 비슷한 글을 찾아 제목과 구성을 참고한다.",
     "comment_summary": "요청에 글 ID가 있으면 get_post로 읽는다. ID가 없으면 search_posts로 글을 찾은 뒤 get_post로 읽는다.",
-    "moderation": "search_posts로 댓글이 많은 글을 찾고(comment_count), get_post로 댓글을 읽어 의견이 맞서거나 "
-    "말투가 거친 곳이 있는지 본다.",
+    "moderation": "search_posts를 order_by=\"comments\"로 불러 댓글이 많은 글을 찾는다. 그중 2~3개를 get_post로 읽어 "
+    "의견이 맞서거나 말투가 거친 곳이 있는지 본다. 한 글만 읽고 판단하지 않는다.",
     "weekly_report": "search_posts에 since와 until을 주어 기간 안의 글을 모은다(limit은 20). 태그와 제목으로 주제를 묶는다. "
-    "'이번 주'는 오늘이 속한 월요일부터 오늘까지다. 기간 안의 글이 3개보다 적으면 최근 7일로 넓혀 한 번 더 찾는다.",
+    "'이번 주', '요즘', '최근'은 아래의 최근 7일로 본다. '지난주', '12월 첫째 주'처럼 다른 기간을 말하면 그 기간을 쓴다.",
 }
 FINAL_GUIDES: dict[str, str] = {
-    "board_question": "질문에 답한다. 근거로 쓴 글은 문장 끝에 [#32]처럼 표시한다. tool 결과에 답이 없으면 게시판에서 근거를 "
+    "board_question": "질문에 답한다. 근거로 쓴 글은 문장 끝에 [#글번호]처럼 표시한다. tool 결과에 답이 없으면 게시판에서 근거를 "
     "찾지 못했다고 말한다.",
     "duplicate_check": "초안이 기존 글과 중복인지 판단하고 새 글로 올릴지, 기존 글에 댓글을 달지 제안한다. "
     "같은 질문이 이미 있고 댓글에 답이 있으면 그 글에 댓글로 이어 묻기를 권한다(comment_post_id). "
     "초안이 기존 글과 다른 점을 묻는다면 새 글을 권한다(comment_post_id는 null).",
     "writing_help": "추천 제목(1~3개), 추천 태그, 본문 구성 제안을 준다.",
-    "comment_summary": "글의 질문과 댓글 흐름(누가 어떤 의견을 냈고 어떻게 정리됐는지)을 요약한다. 글 번호를 [#32]처럼 표시한다.",
-    "moderation": "의견이 맞서거나 말투가 거친 댓글이 있는 글을 [#32]처럼 글 번호와 함께 알려 주고, 어떤 점이 문제인지 짧게 설명한다. "
+    "comment_summary": "글의 질문과 댓글 흐름(누가 어떤 의견을 냈고 어떻게 정리됐는지)을 요약한다. 글 번호를 [#글번호]처럼 표시한다.",
+    "moderation": "의견이 맞서거나 말투가 거친 댓글이 있는 글을 [#글번호]처럼 글 번호와 함께 알려 주고, 어떤 점이 문제인지 짧게 설명한다. "
     "없으면 없다고 말한다.",
-    "weekly_report": "기간 안에 많이 나온 주제를 3~5개로 묶어, 주제마다 대표 글을 [#32]처럼 보여 준다. "
-    "검색 기간을 넓혔다면 실제로 본 기간을 밝힌다.",
+    "weekly_report": "기간 안에 많이 나온 주제를 3~5개로 묶어, 주제마다 대표 글을 [#글번호]처럼 보여 준다. "
+    "답의 첫 줄에 실제로 본 기간(YYYY-MM-DD ~ YYYY-MM-DD)을 밝힌다.",
 }
 
 LIMIT_NOTE_ROUNDS = f"반복 한도 {MAX_ROUNDS}회에 닿아 여기까지 모은 정보로 답했습니다."
@@ -114,19 +114,19 @@ class DraftCheck(BaseModel):
     # 근거를 먼저 쓰고 결정을 나중에 쓰게 칸 순서를 둔다.
     # "새 글 / 댓글" 결정은 따로 받지 않고 comment_post_id 하나로 받는다. 두 칸으로 받으면 Raon이
     # 이유에는 "댓글"을 쓰고 결정 칸에는 new_post를 넣는 일이 여러 번 있었다. 결정은 코드가 이 값으로 정한다.
-    duplicate_reason: str = Field(description="중복 판단의 근거. 비교한 글 번호를 [#32]처럼 쓴다")
+    duplicate_reason: str = Field(description="중복 판단의 근거. 비교한 글 번호를 [#글번호]처럼 쓴다")
     duplicate_level: Literal["high", "possible", "low"] = Field(
         description="high: 같은 질문이 이미 있다. possible: 겹치는 부분이 있다. low: 겹치지 않는다"
     )
     related_posts: list[RelatedPost] = Field(description="참고할 기존 글. tool 결과에 나온 글만")
-    suggestion_reason: str = Field(description="새 글로 올릴지, 기존 글에 댓글을 달지 판단한 이유. 글은 [#32]처럼 쓴다")
+    suggestion_reason: str = Field(description="새 글로 올릴지, 기존 글에 댓글을 달지 판단한 이유. 글은 [#글번호]처럼 쓴다")
     comment_post_id: int | None = Field(
         description="새 글 대신 댓글을 달 기존 글 ID. 같은 질문이 이미 있으면 그 글 ID, 새 글로 올리는 게 낫다면 null"
     )
     improved_title: str = Field(description="질문이 잘 드러나게 고친 제목")
     recommended_tags: list[str] = Field(description="추천 태그 3~5개. suggest_tags 결과를 우선한다")
     answer: str = Field(
-        description="사용자에게 보여 줄 요약 2~4문장. comment_post_id와 같은 결론이어야 한다. 글은 [#32]처럼 쓴다"
+        description="사용자에게 보여 줄 요약 2~4문장. comment_post_id와 같은 결론이어야 한다. 글은 [#글번호]처럼 쓴다"
     )
 
 
@@ -161,11 +161,21 @@ CLASSIFY_PROMPT = """너는 정글 학습 게시판의 AI 도우미다. 사용�
 - other: 위 어디에도 맞지 않는 요청"""
 
 
+def recent_week() -> tuple[str, str]:
+    """오늘을 포함한 최근 7일(한국 시간). 주간 리포트의 '이번 주'다. 날짜 계산은 LLM에게 맡기지 않는다."""
+    until = datetime.now(KST).date()
+    return (until - timedelta(days=6)).isoformat(), until.isoformat()
+
+
 def agent_system_prompt(request_type: str) -> str:
+    guide = TYPE_GUIDES[request_type]
+    if request_type == "weekly_report":
+        since, until = recent_week()
+        guide += f"\n최근 7일: since={since}, until={until}"
     return f"""너는 정글 학습 게시판의 AI 도우미다. 오늘은 {today()}이다.
 요청 유형: {TYPE_LABELS[request_type]}
 
-tool을 불러 답에 필요한 정보를 모은다. {TYPE_GUIDES[request_type]}
+tool을 불러 답에 필요한 정보를 모은다. {guide}
 - 필요한 정보를 다 모았으면 tool을 더 부르지 말고 "충분합니다"라고만 답한다. 최종 답변은 다음 단계에서 따로 쓴다.
 - 같은 tool을 같은 인자로 다시 부르지 않는다. 앞 결과를 쓴다.
 - tool이 실패하면 오류 메시지를 읽고 인자를 고쳐 한 번 더 시도하거나, 다른 tool로 대신한다."""
@@ -499,7 +509,7 @@ def seen_posts(calls: list[dict[str, Any]]) -> dict[int, str]:
 
 
 POST_MENTION = re.compile(
-    r"\[#\s*(?:글|post)?\s*(?:ID)?\]?\s*(\d+)\]?"  # [#글 41], [#글ID] 32, [#post 7]
+    r"\[#\s*(?:글|post)?\s*(?:ID|번호)?\]?\s*(\d+)\]?"  # [#글 41], [#글ID] 32, [#post 7], [#글번호 5]
     r"|\b(?:post_id|post|게시글|글)\s*#?(\d+)(?:번)?(?![\d\]])"  # post 23, 글 5번, 게시글 #23
 )
 
@@ -507,17 +517,25 @@ POST_MENTION = re.compile(
 def link_post_mentions(text: str, seen: dict[int, str]) -> str:
     """"post 23", "글 23번" 같은 표기를 화면이 링크로 바꾸는 [#23]으로 고친다.
 
-    tool 결과에 나온 글만 [#ID]가 된다. 결과에 없는 글을 [#ID]로 쓰면(지어냈거나 프롬프트의 예시를 따라 쓴 경우)
-    링크가 되지 않게 #ID로 바꾼다.
+    tool 결과에 나온 글만 [#ID]가 된다. 결과에 없는 글을 [#ID] 꼴로 인용하면(지어냈거나 지시의 예시를 따라 쓴 경우)
+    그 인용을 문장에서 지운다. 링크만 풀면 "#32" 같은 글자가 남아 실제 글처럼 읽힌다.
+    "post 999"처럼 인용 꼴이 아닌 표기는 건드리지 않는다.
     """
+    gone = "\x00"  # 지운 인용 자리 표시
 
     def fix(m: re.Match) -> str:
         post_id = int(m.group(1) or m.group(2))
         if post_id in seen:
             return f"[#{post_id}]"
-        return f"#{post_id}" if m.group(0).startswith("[") else m.group(0)
+        return gone if m.group(0).startswith("[") else m.group(0)
 
-    return POST_MENTION.sub(fix, text)
+    text = POST_MENTION.sub(fix, text)
+    if gone in text:  # 지운 인용과 붙어 있던 쉼표, 빈 괄호, 공백을 정리한다. 줄 끝 공백 두 칸(마크다운 줄바꿈)은 둔다
+        text = re.sub(rf"[ \t]*,[ \t]*{gone}|{gone}[ \t]*,[ \t]*|{gone}", "", text)
+        text = re.sub(r"[ \t]*\(\s*\)", "", text)
+        text = re.sub(r"(?<=\S)[ \t]{2,}(?=\S)", " ", text)
+        text = re.sub(r"(?m)^[ \t]+(?=\S)|[ \t]+(?=[,.)])", "", text)
+    return text
 
 
 def clean_draft_check(check: DraftCheck, seen: dict[int, str]) -> dict[str, Any]:

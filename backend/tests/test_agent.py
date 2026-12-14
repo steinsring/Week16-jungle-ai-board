@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+import re
+from datetime import date, datetime, timedelta
 from contextlib import aclosing
 from typing import Any
 
@@ -419,8 +421,32 @@ def test_post_mentions_become_citations_only_for_seen_posts():
     assert agent.link_post_mentions(text, seen) == (
         "[#23]에 댓글을 다세요. [#23]과 [#5], [#23] 참고. post 999는 없다. [#23]은 그대로. 2023년"
     )
-    # 프롬프트의 형식 설명을 글자 그대로 따라 쓴 경우. tool 결과에 없는 글은 링크가 되지 않게 괄호를 뗀다
-    assert agent.link_post_mentions("[#글 23] 제목, [#글ID] 5 제목, [#999]", seen) == "[#23] 제목, [#5] 제목, #999"
+    # 프롬프트의 형식 설명을 글자 그대로 따라 쓴 경우
+    assert agent.link_post_mentions("[#글 23] 제목, [#글ID] 5 제목, [#글번호 5]", seen) == "[#23] 제목, [#5] 제목, [#5]"
+
+
+def test_unseen_cited_posts_are_removed_from_the_text():
+    seen = {75: "RAG 답변 품질"}
+    # 실제로 나온 답(T4): 지시의 예시 번호 [#32]를 글 번호처럼 썼다. 링크만 풀면 "#32"가 남아 독자를 속인다
+    text = "[#32] “RAG 답변 품질은 어떻게 평가하나요?”([#75])에 댓글이 8개 있지만  \n논쟁은 없습니다."
+    assert agent.link_post_mentions(text, seen) == (
+        "“RAG 답변 품질은 어떻게 평가하나요?”([#75])에 댓글이 8개 있지만  \n논쟁은 없습니다."  # 줄바꿈용 공백 두 칸은 둔다
+    )
+    assert agent.link_post_mentions("관련 글은 [#75], [#999]입니다. 출처([#999])", seen) == "관련 글은 [#75]입니다. 출처"
+    assert agent.link_post_mentions("post 999는 없다", seen) == "post 999는 없다"  # 인용 형식이 아니면 건드리지 않는다
+
+
+def test_prompts_use_a_placeholder_not_a_real_looking_post_id():
+    texts = [*agent.FINAL_GUIDES.values(), *(f.description or "" for f in DraftCheck.model_fields.values())]
+    assert not any(re.search(r"\[#\d+\]", t) for t in texts)
+
+
+def test_weekly_report_prompt_gives_the_last_seven_days():
+    since, until = agent.recent_week()
+    assert date.fromisoformat(until) - date.fromisoformat(since) == timedelta(days=6)
+    assert until == datetime.now(agent.KST).date().isoformat()
+    assert f"since={since}, until={until}" in agent.agent_system_prompt("weekly_report")
+    assert "since=" not in agent.agent_system_prompt("board_question")
 
 
 async def test_references_follow_citations_and_skip_unseen_posts(client):

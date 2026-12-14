@@ -176,6 +176,24 @@ async def test_search_by_keyword_tag_and_period(mcp_client):
     assert await ids() == [tagged, pintos, epoll]
 
 
+async def test_search_can_order_by_comment_count(mcp_client):
+    quiet = add_post("조용한 글", created_at=day(5))
+    busy = add_post("댓글 많은 글", comments=["a", "b", "c"], created_at=day(1))
+    some = add_post("댓글 하나", comments=["a"], created_at=day(2))
+    tie = add_post("댓글 하나, 더 최근", comments=["a"], created_at=day(3))
+
+    async def ids(**args):
+        result = await mcp_client.call_tool("search_posts", args)
+        assert not result.is_error, result.content
+        return [p["id"] for p in result.structured_content["posts"]]
+
+    assert await ids() == [quiet, tie, some, busy]  # 기본은 최신순
+    assert await ids(order_by="comments") == [busy, tie, some, quiet]  # 댓글 수가 같으면 최신순
+    assert await ids(order_by="comments", since="2026-12-02") == [tie, some, quiet]  # 다른 조건과 함께 쓴다
+    result = await mcp_client.call_tool("search_posts", {"order_by": "views"})
+    assert result.is_error
+
+
 async def test_search_result_has_total_and_snippet_around_keyword(mcp_client):
     body = "앞부분 " * 30 + "epoll_wait는 준비된 것만 돌려줍니다" + " 뒷부분" * 30
     for i in range(3):

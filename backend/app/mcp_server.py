@@ -206,8 +206,13 @@ def search_posts(
     since: Annotated[date | None, Field(description="이 날짜(한국 시간) 이후에 쓴 글만. YYYY-MM-DD")] = None,
     until: Annotated[date | None, Field(description="이 날짜(한국 시간)까지 쓴 글만. YYYY-MM-DD")] = None,
     limit: Annotated[int, Field(ge=1, le=20, description="돌려줄 글 수")] = 10,
+    order_by: Annotated[
+        Literal["recent", "comments"],
+        Field(description="정렬. recent: 최신순, comments: 댓글 많은 순(댓글 수가 같으면 최신순)"),
+    ] = "recent",
 ) -> SearchResult:
-    """키워드, 태그, 기간 조건으로 게시글을 찾아 최신순으로 돌려준다. 조건을 비우면 최신 글을 돌려준다.
+    """키워드, 태그, 기간 조건으로 게시글을 찾아 돌려준다. 기본은 최신순이고 댓글 많은 순으로도 정렬한다.
+    조건을 비우면 전체 글에서 고른다.
 
     의미가 비슷한 글을 찾을 때는 detect_duplicate를 쓴다. 이 tool은 글자가 그대로 들어 있는 글만 찾는다.
     """
@@ -238,7 +243,7 @@ def search_posts(
             select(Post, comment_count)
             .where(*conditions)
             .options(selectinload(Post.tags))
-            .order_by(Post.created_at.desc(), Post.id.desc())
+            .order_by(*([comment_count.desc()] if order_by == "comments" else []), Post.created_at.desc(), Post.id.desc())
             .limit(limit)
         )
         hits = [
