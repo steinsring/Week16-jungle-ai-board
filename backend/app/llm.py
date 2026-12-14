@@ -26,13 +26,18 @@ def _client_kwargs(api_key: str | None, base_url: str | None) -> dict[str, Any]:
 
 
 @lru_cache
-def get_chat_model() -> BaseChatModel:
+def get_chat_model(reasoning_effort: str | None = None) -> BaseChatModel:
+    """reasoning_effort는 OpenAI 호환 추론 모델(Raon 등)에만 넘긴다. 다른 제공자는 이 인자를 받지 않는다."""
+    extra: dict[str, Any] = {}
+    if reasoning_effort and settings.chat_provider == "openai":
+        extra["reasoning_effort"] = reasoning_effort
     return init_chat_model(
         settings.chat_model,
         model_provider=settings.chat_provider,
         max_tokens=settings.chat_max_tokens,
         timeout=settings.chat_timeout_seconds,
         **_client_kwargs(settings.chat_api_key, settings.chat_base_url),
+        **extra,
     )
 
 

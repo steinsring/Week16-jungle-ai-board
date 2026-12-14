@@ -80,6 +80,8 @@ export type AgentResult = {
   answer: string
   /** "중복 글 확인" 유형일 때만 있다 */
   draft_check: DraftCheck | null
+  /** 답변이 인용한 글(인용이 없으면 Agent가 읽은 글). tool 결과에 나온 글만 */
+  references: RagSource[]
   /** 실제로 실행한 tool(처음 부른 순서) */
   tools_used: AgentToolUsage[]
   failures: { tool: string; error: string }[]

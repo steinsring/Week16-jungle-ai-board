@@ -42,7 +42,11 @@ class _Runnable:
 class ScriptedChat:
     """각본대로 답하는 LLM. decide 단계마다 decisions에서 하나씩 꺼낸다. 받은 요청을 기록한다."""
 
-    def __init__(self, decisions=(), classification=None, draft_check=None, final_text="최종 답변", fail_final=False):
+    def __init__(
+        self, decisions=(), classification=None, draft_check=None, final_text="최종 답변", fail_final=False,
+        finish_reasons=None,
+    ):
+        self.finish_reasons = list(finish_reasons or [])  # 최종 답변마다 꺼내 쓴다. 비면 "stop"
         self.decisions = list(decisions)
         self.classification = classification
         self.draft_check = draft_check
@@ -75,7 +79,8 @@ class ScriptedChat:
     async def ainvoke(self, messages):
         # final_text가 목록이면 부를 때마다 하나씩 꺼낸다(빈 답 뒤 재시도 같은 경우)
         value = self.final_text.pop(0) if isinstance(self.final_text, list) else self.final_text
-        return AIMessage(content=self._final(messages, value), response_metadata={"finish_reason": "length"})
+        finish = self.finish_reasons.pop(0) if self.finish_reasons else "stop"
+        return AIMessage(content=self._final(messages, value), response_metadata={"finish_reason": finish})
 
     def _final(self, messages, value):
         self.final_messages = messages
@@ -136,6 +141,7 @@ async def test_screen_type_skips_classifier_and_first_round_forces_a_tool(client
 
     result = final(events)
     assert result["answer"] == f"댓글 흐름 요약 [#{post_id}]"
+    assert result["references"] == [{"post_id": post_id, "title": "문맥 교환 비용"}]
     assert result["tools_used"] == [{"tool": "get_post", "calls": 1, "failed": 0}]
     assert result["failures"] == [] and result["notes"] == [] and result["rounds"] == 2
 
@@ -315,6 +321,29 @@ async def test_empty_final_answer_is_retried(client):
     assert (result["status"], result["answer"]) == ("completed", "두 번째에 나온 답")
 
 
+async def test_truncated_answer_is_retried(client):
+    post_id = add_post()
+    chat = ScriptedChat(
+        [calls(("get_post", {"post_id": post_id}))], final_text=["잘린 답", "완전한 답"], finish_reasons=["length", "stop"]
+    )
+
+    result = final(await run("요약", chat, request_type="comment_summary"))
+
+    assert (result["status"], result["answer"], result["notes"]) == ("completed", "완전한 답", [])
+
+
+async def test_answer_still_truncated_is_shown_with_note(client):
+    post_id = add_post()
+    chat = ScriptedChat(
+        [calls(("get_post", {"post_id": post_id}))], final_text=["잘린 답 1", "잘린 답 2"], finish_reasons=["length", "length"]
+    )
+
+    result = final(await run("요약", chat, request_type="comment_summary"))
+
+    assert (result["status"], result["answer"]) == ("completed", "잘린 답 2")
+    assert agent.TRUNCATED_NOTE in result["notes"]
+
+
 async def test_answer_that_stays_empty_is_a_failure_not_a_blank(client):
     post_id = add_post()
     chat = ScriptedChat([calls(("get_post", {"post_id": post_id}))], final_text="")
@@ -349,7 +378,14 @@ def sse_events(response) -> list[dict]:
 
 def test_run_api_streams_events_and_saves_run(client, monkeypatch):
     post_id = add_post()
-    monkeypatch.setattr(agent, "get_chat_model", lambda: ScriptedChat([calls(("get_post", {"post_id": post_id}))]))
+    chat = ScriptedChat([calls(("get_post", {"post_id": post_id}))], final_text=f"요약 [#{post_id}]")
+    requested_efforts = []
+
+    def fake_get_chat_model(reasoning_effort=None):
+        requested_efforts.append(reasoning_effort)
+        return chat
+
+    monkeypatch.setattr(agent, "get_chat_model", fake_get_chat_model)
 
     with client.stream("POST", "/api/agent/run", json={"request": "요약해줘", "request_type": "comment_summary"}) as res:
         assert res.status_code == 200
@@ -361,6 +397,9 @@ def test_run_api_streams_events_and_saves_run(client, monkeypatch):
     assert stored["status"] == "completed" and stored["request_type"] == "comment_summary"
     assert [s["type"] for s in stored["steps"]] == [e["type"] for e in events]
     assert [c["tool_name"] for c in stored["tool_calls"]] == ["get_post"]
+    assert stored["result"]["answer"] == f"요약 [#{post_id}]"
+    # 분류와 tool 선택은 기본 강도, 최종 답변은 낮은 추론 강도로 만든 모델을 쓴다
+    assert sorted(requested_efforts, key=str) == sorted([None, settings.agent_final_reasoning_effort], key=str)
 
 
 @pytest.mark.parametrize("body", [{"request": "   "}, {"request": "요약", "request_type": "unknown"}])
@@ -380,3 +419,41 @@ def test_post_mentions_become_citations_only_for_seen_posts():
     )
     # 프롬프트의 형식 설명을 글자 그대로 따라 쓴 경우. tool 결과에 없는 글은 링크가 되지 않게 괄호를 뗀다
     assert agent.link_post_mentions("[#글 23] 제목, [#글ID] 5 제목, [#999]", seen) == "[#23] 제목, [#5] 제목, #999"
+
+
+async def test_references_follow_citations_and_skip_unseen_posts(client):
+    a, b, c = add_post("A 글"), add_post("B 글"), add_post("C 글")
+    chat = ScriptedChat(
+        [calls(("search_posts", {"limit": 20}))],
+        final_text=f"주제 1 [#{c}], [#{a}] 그리고 [#{c}] 다시. 지어낸 [#999]",
+    )
+
+    result = final(await run("이번 주 주제", chat, request_type="weekly_report"))
+
+    # 인용 순서대로, 중복 없이, tool 결과에 있는 글만. 인용하지 않은 B는 빠진다
+    assert [r["post_id"] for r in result["references"]] == [c, a]
+    assert result["references"][0]["title"] == "C 글"
+    assert b not in [r["post_id"] for r in result["references"]]
+
+
+async def test_references_fall_back_to_posts_read_with_get_post(client):
+    post_id = add_post("읽은 글")
+    chat = ScriptedChat([calls(("get_post", {"post_id": post_id}))], final_text="인용 없는 요약")
+
+    result = final(await run("요약", chat, request_type="comment_summary"))
+
+    assert result["references"] == [{"post_id": post_id, "title": "읽은 글"}]
+
+
+async def test_draft_check_references_include_related_and_comment_target(client):
+    real = add_post("문맥 교환 비용이 궁금합니다", indexed=True)
+    check = DraftCheck(
+        duplicate_reason="같다", duplicate_level="high",
+        related_posts=[RelatedPost(post_id=real, title="t", reason="같은 질문")],
+        suggestion_reason="답이 있다", comment_post_id=real, improved_title="t", recommended_tags=[], answer="댓글을 다세요",
+    )
+    chat = ScriptedChat([calls(("detect_duplicate", {"title": "문맥 교환", "body": "비용"}))], draft_check=check)
+
+    result = final(await run("점검", chat, request_type="duplicate_check"))
+
+    assert result["references"] == [{"post_id": real, "title": "문맥 교환 비용이 궁금합니다"}]

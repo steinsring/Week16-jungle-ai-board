@@ -3,7 +3,6 @@ import { Link } from "react-router"
 import {
   BotIcon,
   ChevronDownIcon,
-  FileTextIcon,
   SearchXIcon,
   SendIcon,
   WorkflowIcon,
@@ -11,6 +10,7 @@ import {
 
 import { AgentRunView } from "@/components/agent/AgentRunView"
 import { ErrorAlert } from "@/components/ErrorAlert"
+import { PostLinks } from "@/components/PostLinks"
 import { RichText } from "@/components/RichText"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
@@ -229,27 +229,7 @@ function AnswerView({
             <RichText text={result.answer} />
           )}
 
-          {result.sources.length > 0 && (
-            <section className="flex flex-col gap-2">
-              <h2 className="text-sm font-medium">참고 게시글</h2>
-              <ul className="flex flex-col gap-1">
-                {result.sources.map((source) => (
-                  <li key={source.post_id}>
-                    <Link
-                      to={`/posts/${source.post_id}`}
-                      className="inline-flex items-center gap-2 text-sm underline-offset-4 hover:underline"
-                    >
-                      <FileTextIcon className="size-4 text-muted-foreground" />
-                      <span className="text-muted-foreground">
-                        #{source.post_id}
-                      </span>
-                      {source.title}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
+          <PostLinks posts={result.sources} />
         </CardContent>
       </Card>
 

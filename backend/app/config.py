@@ -18,8 +18,9 @@ class Settings(BaseSettings):
     chat_api_key: str | None = None
     chat_base_url: str | None = None
     # 응답 한 번의 출력 토큰 상한(추론 토큰 포함)과 요청 시간 제한. Raon이 같은 말을 반복하며 13만 토큰을
-    # 만들어 9분 넘게 걸린 적이 있어서 둔다. 상한에 걸리면 그 요청은 실패로 처리된다.
-    chat_max_tokens: int = 2048
+    # 만들어 9분 넘게 걸린 적이 있어서 둔다. 처음엔 2048이었는데, Agent의 주간 리포트에서 보이지 않는 추론만
+    # 1,400~2,048토큰을 써 답이 비거나 잘려서 4096으로 올렸다.
+    chat_max_tokens: int = 4096
     chat_timeout_seconds: float = 60
 
     embedding_provider: str = "google_genai"
@@ -33,6 +34,10 @@ class Settings(BaseSettings):
     # chunking 실험에서 관련 있는 질문은 최소 0.626, 관련 없는 질문은 최대 0.602였다(gemini-embedding-2, 768차원).
     # embedding 모델이나 작업 지시 prefix를 바꾸면 분포가 달라지므로 다시 재야 한다.
     rag_min_similarity: float = 0.60
+    # Agent 최종 답변의 추론 강도. 모은 tool 결과를 정리하는 일이라 깊은 추론이 필요 없다. Raon(추론 모델)은
+    # 기본 강도에서 보이지 않는 추론에 600~4,096토큰을 써 답이 비거나 잘렸고, "low"에서는 300~600토큰, 2~3초였다.
+    # OpenAI 호환 제공자(CHAT_PROVIDER=openai)에만 넘긴다. 비우면 넘기지 않는다.
+    agent_final_reasoning_effort: str | None = "low"
 
     # LangSmith 추적 (선택). 켜면 LLM 호출 내용이 LangSmith 서버로 전송된다.
     langsmith_tracing: bool = False

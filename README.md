@@ -63,7 +63,7 @@ API 테스트: `cd backend && uv run pytest` (Docker의 `board_test` DB를 씁�
 | `CHAT_MODEL` | 채팅 모델 이름 | `gemini-flash-latest` |
 | `CHAT_API_KEY` | 채팅 모델 API 키. 비우면 제공자 기본 환경변수(`GOOGLE_API_KEY` 등)를 씁니다 | |
 | `CHAT_BASE_URL` | OpenAI 호환 API 주소. 예: Raon `https://raon-api.krafton.ai/v1` | |
-| `CHAT_MAX_TOKENS` | 응답 한 번의 출력 토큰 상한(추론 토큰 포함). 모델이 같은 말을 반복할 때 끊습니다 | `2048` |
+| `CHAT_MAX_TOKENS` | 응답 한 번의 출력 토큰 상한(추론 토큰 포함). 모델이 같은 말을 반복할 때 끊습니다 | `4096` |
 | `CHAT_TIMEOUT_SECONDS` | 채팅 모델 요청 시간 제한(초) | `60` |
 | `EMBEDDING_PROVIDER` | embedding 모델의 LangChain 통합 이름 | `google_genai` |
 | `EMBEDDING_MODEL` | embedding 모델 이름 | `gemini-embedding-2` |
@@ -71,6 +71,7 @@ API 테스트: `cd backend && uv run pytest` (Docker의 `board_test` DB를 씁�
 | `EMBEDDING_BASE_URL` | OpenAI 호환 API 주소 | |
 | `EMBEDDING_DIMENSIONS` | 벡터 차원. 바꾸면 저장된 벡터를 모두 다시 만들어야 합니다 | `768` |
 | `RAG_MIN_SIMILARITY` | 검색 1등의 cosine 유사도가 이보다 낮으면 LLM을 부르지 않고 "근거 부족"으로 답합니다 | `0.60` |
+| `AGENT_FINAL_REASONING_EFFORT` | Agent 최종 답변의 추론 강도. OpenAI 호환 추론 모델(Raon)에만 넘깁니다. 기본 강도에서는 보이지 않는 추론에 출력 토큰을 다 써 답이 비거나 잘리는 일이 있었습니다 | `low` |
 | `LANGSMITH_TRACING` | `true`면 LLM 호출과 Agent 단계를 [LangSmith](https://smith.langchain.com)로 추적합니다 (선택) | `false` |
 | `LANGSMITH_API_KEY` | LangSmith API 키. 비어 있으면 추적을 켜지 않습니다 | |
 | `LANGSMITH_PROJECT` | LangSmith에서 트레이스를 모아 볼 프로젝트 이름 | `krafton-jungle-ai-board` |

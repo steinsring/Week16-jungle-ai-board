@@ -9,6 +9,7 @@ import {
 
 import { AgentSteps } from "@/components/agent/AgentSteps"
 import { ErrorAlert } from "@/components/ErrorAlert"
+import { PostLinks } from "@/components/PostLinks"
 import { RichText } from "@/components/RichText"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
@@ -103,8 +104,9 @@ function AnswerCard({ result }: { result: AgentResult }) {
         <CardTitle>답변</CardTitle>
         <CardDescription>요청 유형: {result.label}</CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardContent className="flex flex-col gap-4">
         <RichText text={result.answer} />
+        <PostLinks posts={result.references} />
       </CardContent>
     </Card>
   )

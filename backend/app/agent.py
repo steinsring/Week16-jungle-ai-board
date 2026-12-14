@@ -29,6 +29,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, update
 
 from app import mcp_server
+from app.config import settings
 from app.db import SessionLocal
 from app.llm import get_chat_model
 from app.models import AgentRun
@@ -205,16 +206,31 @@ class EmptyAnswer(RuntimeError):
     """LLM이 오류 없이 빈 답을 돌려줬다. Raon은 추론에 출력 토큰 상한을 다 쓰면 본문 없이 끝난다."""
 
 
+class TruncatedAnswer(RuntimeError):
+    """출력 토큰 상한에 닿아 답변 끝이 잘렸다. 잘린 본문을 text에 담는다."""
+
+    def __init__(self, text: str, detail: str):
+        super().__init__(detail)
+        self.text = text
+
+
+TRUNCATED_NOTE = "답변이 출력 길이 한도에 닿아 끝부분이 잘렸을 수 있습니다."
+
+
 async def _final_text(chat: BaseChatModel, messages: list[BaseMessage]) -> str:
+    """최종 답변 본문. 비었거나(EmptyAnswer) 상한에 닿아 잘렸으면(TruncatedAnswer) 예외로 알려 다시 부르게 한다."""
     reply = await chat.ainvoke(messages)
     text = (reply.content if isinstance(reply.content, str) else str(reply.content)).strip()
+    meta = getattr(reply, "response_metadata", {}) or {}
+    usage = meta.get("token_usage") or {}
+    detail = (
+        f"finish_reason={meta.get('finish_reason')}, completion_tokens={usage.get('completion_tokens')}, "
+        f"reasoning_tokens={(usage.get('completion_tokens_details') or {}).get('reasoning_tokens')}"
+    )
     if not text:
-        meta = getattr(reply, "response_metadata", {}) or {}
-        usage = meta.get("token_usage") or {}
-        raise EmptyAnswer(
-            f"빈 답변(finish_reason={meta.get('finish_reason')}, completion_tokens={usage.get('completion_tokens')}, "
-            f"reasoning_tokens={(usage.get('completion_tokens_details') or {}).get('reasoning_tokens')})"
-        )
+        raise EmptyAnswer(f"빈 답변({detail})")
+    if meta.get("finish_reason") == "length":
+        raise TruncatedAnswer(text, f"잘린 답변({detail})")
     return text
 
 
@@ -237,7 +253,16 @@ def openai_tool(tool) -> dict[str, Any]:
 # ---------- 그래프 ----------
 
 
-def build_graph(client: Client, tool_specs: dict[str, dict[str, Any]], run_id: int, chat: BaseChatModel):
+def build_graph(
+    client: Client,
+    tool_specs: dict[str, dict[str, Any]],
+    run_id: int,
+    chat: BaseChatModel,
+    final_chat: BaseChatModel | None = None,
+):
+    """chat은 분류와 tool 선택에, final_chat은 최종 답변에 쓴다(주지 않으면 chat). 최종 답변은 추론 강도를 낮춘다."""
+    final_chat = final_chat or chat
+
     async def classify(state: AgentState) -> AgentState:
         emit = get_stream_writer()
         if state.get("requested_type"):
@@ -370,11 +395,16 @@ def build_graph(client: Client, tool_specs: dict[str, dict[str, Any]], run_id: i
         draft_check = None
         try:
             if request_type == "duplicate_check":
-                check: DraftCheck = await _ainvoke_with_retry(lambda: _draft_check(chat, messages))
+                check: DraftCheck = await _ainvoke_with_retry(lambda: _draft_check(final_chat, messages))
                 draft_check = clean_draft_check(check, seen_posts(calls))
                 answer = draft_check["answer"]
             else:
-                answer = link_post_mentions(await _ainvoke_with_retry(lambda: _final_text(chat, messages)), seen_posts(calls))
+                try:
+                    text = await _ainvoke_with_retry(lambda: _final_text(final_chat, messages))
+                except TruncatedAnswer as e:  # 다시 불러도 잘렸으면 잘린 답이라도 보여 주고 알린다
+                    text = e.text
+                    notes.append(TRUNCATED_NOTE)
+                answer = link_post_mentions(text, seen_posts(calls))
             status = "completed"
         except Exception as e:
             logger.exception("최종 답변 생성 실패")
@@ -387,6 +417,7 @@ def build_graph(client: Client, tool_specs: dict[str, dict[str, Any]], run_id: i
             "status": status,
             "answer": answer.strip(),
             "draft_check": draft_check,
+            "references": references(answer, draft_check, calls) if status == "completed" else [],
             "tools_used": tools_used(calls),
             "failures": [{"tool": c["name"], "error": c["error"]} for c in calls if c["status"] == "error"],
             "blocked": [{"tool": c["name"], "reason": c["error"]} for c in calls if c["status"] == "blocked"],
@@ -425,6 +456,23 @@ def tools_used(calls: list[dict[str, Any]]) -> list[dict[str, Any]]:
         entry["calls"] += 1
         entry["failed"] += c["status"] == "error"
     return list(used.values())
+
+
+def references(answer: str, draft_check: dict[str, Any] | None, calls: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """답변 아래에 링크로 보여 줄 참고 게시글.
+
+    답변이 [#ID]로 인용한 글(중복 글 확인은 관련 글도)을 나온 순서대로 담는다. tool 결과에 나온 글만 담는다.
+    인용이 하나도 없으면 Agent가 get_post로 직접 읽은 글을 담는다.
+    """
+    seen = seen_posts(calls)
+    ids = [int(i) for i in re.findall(r"\[#(\d+)\]", answer)]
+    if draft_check:
+        ids += [p["post_id"] for p in draft_check["related_posts"]]
+        if draft_check["comment_post_id"] is not None:
+            ids.append(draft_check["comment_post_id"])
+    if not any(i in seen for i in ids):
+        ids = [c["output"]["id"] for c in calls if c["name"] == "get_post" and c["status"] == "ok"]
+    return [{"post_id": i, "title": seen[i]} for i in dict.fromkeys(ids) if i in seen]
 
 
 def seen_posts(calls: list[dict[str, Any]]) -> dict[int, str]:
@@ -539,7 +587,8 @@ async def run_agent(
     try:
         async with Client(mcp_server.mcp) as client:
             tool_specs = {t.name: openai_tool(t) for t in (await client.list_tools()).tools}
-            graph = build_graph(client, tool_specs, run_id, chat or get_chat_model())
+            final_chat = None if chat else get_chat_model(reasoning_effort=settings.agent_final_reasoning_effort)
+            graph = build_graph(client, tool_specs, run_id, chat or get_chat_model(), final_chat)
             initial: AgentState = {"request": request, "requested_type": request_type}
             async for part in graph.astream(initial, stream_mode="custom", version="v2"):
                 yield record(part["data"])
