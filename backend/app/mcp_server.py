@@ -151,6 +151,7 @@ class ThreadSummaryFields(BaseModel):
 class ThreadSummary(ThreadSummaryFields):
     post_id: int
     title: str
+    author: str = Field(description="글쓴이")
     comment_count: int
 
 
@@ -541,6 +542,7 @@ def summarize_thread(post_id: Annotated[int, Field(ge=1, description="게시글 
     return ThreadSummary(
         post_id=detail.id,
         title=detail.title,
+        author=detail.author,
         comment_count=len(detail.comments),
         summary=fields.summary,
         positions=[ThreadPosition(author=author, view=" ".join(v)) for author, v in views.items()],

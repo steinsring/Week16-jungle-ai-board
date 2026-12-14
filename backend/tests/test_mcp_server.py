@@ -489,7 +489,9 @@ async def test_summarize_thread_uses_db_values_and_drops_invented_authors(mcp_cl
 
     assert not result.is_error, result.content
     data = result.structured_content
-    assert (data["post_id"], data["title"], data["comment_count"], data["resolved"]) == (post_id, "git rebase vs merge", 2, True)
+    assert (data["post_id"], data["title"], data["author"], data["comment_count"], data["resolved"]) == (
+        post_id, "git rebase vs merge", "tester", 2, True
+    )  # 글쓴이도 담아, 요약 속 이름을 되돌릴 때 쓴다
     # 댓글에 없는 사람은 버리고, 한 사람의 칸은 하나로 합친다
     assert data["positions"] == [{"author": "student15", "view": "rebase가 낫다. 사고는 force push한 사람 잘못이다."}]
     assert chat.schemas == [mcp_server.ThreadSummaryFields]
