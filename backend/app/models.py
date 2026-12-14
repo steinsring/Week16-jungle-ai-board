@@ -89,6 +89,10 @@ class AgentRun(Base):
         DateTime(timezone=True), server_default=func.now()
     )
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # 실행 단계(분류, 라운드별 tool 선택, tool 결과, 차단, 한도, 최종 답변). 스트리밍으로 보낸 이벤트와 같다
+    steps: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, server_default="[]")
+    # 최종 결과(답변, 유형별 구조화 결과, 사용한 tool, 실패, 알림)
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
     tool_calls: Mapped[list["ToolCall"]] = relationship(
         back_populates="run", order_by="ToolCall.id"

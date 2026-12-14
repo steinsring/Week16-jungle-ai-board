@@ -1,0 +1,359 @@
+"""Agent 테스트. LLM은 각본대로 답하는 가짜를 쓰고, tool은 진짜 MCP 서버(in-memory)와 테스트 DB를 쓴다."""
+
+import json
+from typing import Any
+
+import pytest
+from langchain_core.messages import AIMessage
+from sqlalchemy import select
+
+from app import agent
+from app.agent import (
+    LIMIT_NOTE_ROUNDS,
+    LIMIT_NOTE_TOOL_CALLS,
+    MAX_CALLS_PER_TOOL,
+    MAX_ROUNDS,
+    MAX_TOOL_CALLS,
+    Classification,
+    DraftCheck,
+    RelatedPost,
+    run_agent,
+)
+from app.config import settings
+from app.db import SessionLocal
+from app.models import AgentRun, Chunk, Post, ToolCall
+
+pytestmark = pytest.mark.anyio
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+class _Runnable:
+    def __init__(self, fn):
+        self.fn = fn
+
+    async def ainvoke(self, messages):
+        return self.fn(messages)
+
+
+class ScriptedChat:
+    """각본대로 답하는 LLM. decide 단계마다 decisions에서 하나씩 꺼낸다. 받은 요청을 기록한다."""
+
+    def __init__(self, decisions=(), classification=None, draft_check=None, final_text="최종 답변", fail_final=False):
+        self.decisions = list(decisions)
+        self.classification = classification
+        self.draft_check = draft_check
+        self.final_text = final_text
+        self.fail_final = fail_final
+        self.binds: list[tuple[list[str], Any]] = []  # (넘긴 tool 이름, tool_choice)
+        self.decide_messages: list[list] = []
+        self.final_messages = None
+
+    def bind_tools(self, tools, tool_choice=None):
+        self.binds.append(([t["function"]["name"] for t in tools], tool_choice))
+        return _Runnable(self._decide)
+
+    def _decide(self, messages):
+        self.decide_messages.append(messages)
+        if not self.decisions:
+            return AIMessage(content="충분합니다")
+        return self.decisions.pop(0)
+
+    def with_structured_output(self, schema, **kwargs):
+        if schema is Classification:
+            def classify(messages):
+                if self.classification is None:
+                    raise AssertionError("화면이 유형을 지정하면 분류 LLM을 부르지 않아야 한다")
+                return self.classification
+            return _Runnable(classify)
+        assert schema is DraftCheck
+        return _Runnable(lambda messages: self._final(messages, self.draft_check))
+
+    async def ainvoke(self, messages):
+        return AIMessage(content=self._final(messages, self.final_text))
+
+    def _final(self, messages, value):
+        self.final_messages = messages
+        if self.fail_final:
+            raise RuntimeError("length limit was reached")
+        return value
+
+
+def calls(*pairs: tuple[str, dict]) -> AIMessage:
+    return AIMessage(content="", tool_calls=[{"name": n, "args": a, "id": f"call{i}"} for i, (n, a) in enumerate(pairs)])
+
+
+def add_post(title: str = "문맥 교환 비용", body: str = "TLB가 비워진다", indexed: bool = False) -> int:
+    with SessionLocal() as db:
+        post = Post(title=title, body=body, author="tester")
+        db.add(post)
+        db.flush()
+        if indexed:  # conftest의 가짜 embedding은 모든 글을 축 0 벡터로 만든다
+            db.add(Chunk(post_id=post.id, seq=0, text=f"제목: {title}", embedding=[1.0] + [0.0] * (settings.embedding_dimensions - 1)))
+        db.commit()
+        return post.id
+
+
+async def run(request: str, chat: ScriptedChat, request_type: str | None = None) -> list[dict]:
+    return [e async for e in run_agent(request, request_type=request_type, chat=chat)]
+
+
+def final(events: list[dict]) -> dict:
+    assert events[-1]["type"] == "final", events[-1]
+    return events[-1]["result"]
+
+
+def stored_run(run_id: int) -> tuple[AgentRun, list[ToolCall]]:
+    with SessionLocal() as db:
+        r = db.get(AgentRun, run_id)
+        logs = list(db.scalars(select(ToolCall).where(ToolCall.run_id == run_id).order_by(ToolCall.id)))
+        db.expunge_all()
+        return r, logs
+
+
+# ---------- 분류와 기본 흐름 ----------
+
+
+async def test_screen_type_skips_classifier_and_first_round_forces_a_tool(client):
+    post_id = add_post()
+    chat = ScriptedChat([calls(("get_post", {"post_id": post_id}))], final_text=f"댓글 흐름 요약 [#{post_id}]")
+
+    events = await run(f"#{post_id} 댓글 흐름을 정리해줘", chat, request_type="comment_summary")
+
+    types = [e["type"] for e in events]
+    assert types == ["started", "classified", "decided", "tool_started", "tool_finished", "decided", "final"]
+    assert events[1] | {"elapsed_ms": 0} == events[1] | {
+        "request_type": "comment_summary", "handled_as": "comment_summary", "by": "screen", "tools": ["get_post", "search_posts"], "elapsed_ms": 0,
+    }
+    # 첫 라운드만 tool 호출을 강제하고, 이 유형의 tool만 넘긴다
+    assert chat.binds == [(["get_post", "search_posts"], "required"), (["get_post", "search_posts"], None)]
+    assert events[4]["ok"] and events[4]["summary"].startswith(f"#{post_id} 문맥 교환 비용")
+
+    result = final(events)
+    assert result["answer"] == f"댓글 흐름 요약 [#{post_id}]"
+    assert result["tools_used"] == [{"tool": "get_post", "calls": 1, "failed": 0}]
+    assert result["failures"] == [] and result["notes"] == [] and result["rounds"] == 2
+
+    saved, logs = stored_run(events[0]["run_id"])
+    assert (saved.status, saved.request_type, saved.final_answer) == ("completed", "comment_summary", result["answer"])
+    assert [s["type"] for s in saved.steps] == types and saved.result == result and saved.finished_at
+    assert [(log.tool_name, log.input) for log in logs] == [("get_post", {"post_id": post_id})]  # MCP 로그가 실행과 묶인다
+
+
+async def test_llm_classifies_free_requests(client):
+    chat = ScriptedChat(
+        [calls(("search_posts", {"since": "2026-12-08"}))],
+        classification=Classification(request_type="weekly_report", reason="기간 동향을 묻는다"),
+    )
+
+    events = await run("이번 주 많이 나온 주제 알려줘", chat)
+
+    assert events[1]["by"] == "llm" and events[1]["handled_as"] == "weekly_report"
+    assert chat.binds[0][0] == ["search_posts", "get_post"]
+    saved, _ = stored_run(events[0]["run_id"])
+    assert saved.request_type == "weekly_report"
+
+
+@pytest.mark.parametrize("classification", [Classification(request_type="other", reason="모르겠다"), None])
+async def test_other_or_failed_classification_is_handled_as_board_question(client, monkeypatch, classification):
+    chat = ScriptedChat([calls(("rag_search", {"question": "안녕"}))], classification=classification)
+    if classification is None:  # 분류 LLM 호출이 실패하는 경우
+        def broken(schema, **kwargs):
+            async def fail(messages):
+                raise RuntimeError("timeout")
+            return type("R", (), {"ainvoke": staticmethod(fail)})()
+        monkeypatch.setattr(chat, "with_structured_output", broken)
+
+    events = await run("안녕? 너는 뭘 할 수 있어?", chat)
+
+    assert events[1]["request_type"] == "other" and events[1]["handled_as"] == "board_question"
+    assert "rag_search" in chat.binds[0][0] and chat.binds[0][1] == "required"
+    assert final(events)["notes"] == ["어느 유형에도 맞지 않아 게시판 질문으로 처리했습니다."]
+
+
+# ---------- 반복 방지와 한도 ----------
+
+
+async def test_same_tool_with_same_args_is_blocked(client):
+    post_id = add_post()
+    chat = ScriptedChat([calls(("get_post", {"post_id": post_id})), calls(("get_post", {"post_id": post_id}))])
+
+    events = await run("요약", chat, request_type="comment_summary")
+
+    [blocked] = [e for e in events if e["type"] == "blocked"]
+    assert blocked["name"] == "get_post" and "이미 같은 인자로" in blocked["reason"]
+    # 막힌 호출에도 LLM에게 tool 결과로 이유를 돌려준다
+    tool_messages = [m for m in chat.decide_messages[-1] if m.type == "tool"]
+    assert tool_messages[-1].content.startswith("[blocked] 이미 같은 인자로")
+    result = final(events)
+    assert result["tools_used"] == [{"tool": "get_post", "calls": 1, "failed": 0}]
+    assert result["blocked"] == [{"tool": "get_post", "reason": blocked["reason"]}]
+    _, logs = stored_run(events[0]["run_id"])
+    assert len(logs) == 1  # 막힌 호출은 MCP까지 가지 않는다
+
+
+async def test_tool_is_removed_after_its_call_limit(client):
+    ids = [add_post(f"글 {i}") for i in range(MAX_CALLS_PER_TOOL + 1)]
+    chat = ScriptedChat([calls(("get_post", {"post_id": i})) for i in ids])
+
+    events = await run("요약", chat, request_type="comment_summary")
+
+    assert [len([n for n in names if n == "get_post"]) for names, _ in chat.binds] == [1, 1, 1, 0, 0]
+    [blocked] = [e for e in events if e["type"] == "blocked"]
+    assert f"{MAX_CALLS_PER_TOOL}번까지만" in blocked["reason"]  # 목록에서 뺐는데도 부르면 막는다
+    assert final(events)["tools_used"] == [{"tool": "get_post", "calls": MAX_CALLS_PER_TOOL, "failed": 0}]
+
+
+async def test_round_limit_forces_final_answer_with_note(client):
+    post_id = add_post()
+    script = [calls(("get_post", {"post_id": post_id}))] + [calls(("search_posts", {"keyword": f"k{i}"})) for i in range(MAX_ROUNDS)]
+    chat = ScriptedChat(script)
+
+    events = await run("요약", chat, request_type="comment_summary")
+
+    assert [e for e in events if e["type"] == "limit"][0]["message"] == LIMIT_NOTE_ROUNDS
+    result = final(events)
+    assert result["rounds"] == MAX_ROUNDS and LIMIT_NOTE_ROUNDS in result["notes"]
+    assert len(chat.binds) == MAX_ROUNDS  # 한도에 닿은 뒤에는 LLM에게 tool을 고르게 하지 않는다
+
+
+async def test_total_tool_call_limit(client):
+    draft = {"title": "초안", "body": "본문"}
+    many = (
+        [("get_post", {"post_id": i}) for i in (1, 2, 3)]
+        + [("search_posts", {"keyword": k}) for k in "abc"]
+        + [("detect_duplicate", {**draft, "limit": n}) for n in (1, 2, 3)]
+        + [("suggest_tags", {**draft, "limit": n}) for n in (1, 2, 3)]
+    )
+    chat = ScriptedChat([calls(*many)])
+
+    events = await run("점검", chat, request_type="duplicate_check")
+
+    blocked = [e for e in events if e["type"] == "blocked"]
+    assert len(blocked) == len(many) - MAX_TOOL_CALLS and all(f"모두 {MAX_TOOL_CALLS}번까지만" in b["reason"] for b in blocked)
+    result = final(events)
+    assert sum(t["calls"] for t in result["tools_used"]) == MAX_TOOL_CALLS
+    assert LIMIT_NOTE_TOOL_CALLS in result["notes"]
+
+
+async def test_tool_outside_request_type_is_blocked(client):
+    chat = ScriptedChat([calls(("detect_duplicate", {"title": "a", "body": "b"}))])
+
+    events = await run("요약", chat, request_type="comment_summary")
+
+    assert "쓸 수 없다" in [e for e in events if e["type"] == "blocked"][0]["reason"]
+
+
+# ---------- 실패 반영과 최종 답변 ----------
+
+
+async def test_tool_failure_is_listed_and_given_to_final_llm(client):
+    chat = ScriptedChat([calls(("get_post", {"post_id": 999}))])
+
+    events = await run("999번 글 요약", chat, request_type="comment_summary")
+
+    finished = [e for e in events if e["type"] == "tool_finished"][0]
+    assert not finished["ok"] and "[not_found]" in finished["error"]
+    result = final(events)
+    assert result["failures"] == [{"tool": "get_post", "error": finished["error"]}]
+    assert result["tools_used"] == [{"tool": "get_post", "calls": 1, "failed": 1}]
+    final_prompt = chat.final_messages[-1].content
+    assert "실패: " in final_prompt and "[not_found]" in final_prompt
+
+
+async def test_draft_check_keeps_only_posts_seen_in_tool_results(client):
+    real = add_post("문맥 교환 비용이 궁금합니다", indexed=True)
+    check = DraftCheck(
+        duplicate_reason=f"[#{real}]과 같다",
+        duplicate_level="high",
+        related_posts=[
+            RelatedPost(post_id=real, title="LLM이 바꾼 제목", reason="같은 질문"),
+            RelatedPost(post_id=999, title="지어낸 글", reason="없는 글"),
+        ],
+        suggestion_reason="이미 답이 있다",
+        comment_post_id=999,
+        improved_title="문맥 교환의 간접 비용은?",
+        recommended_tags=["#OS", "OS", " 문맥교환 "],
+        answer="기존 글에 댓글을 다세요",
+    )
+    chat = ScriptedChat([calls(("detect_duplicate", {"title": "문맥 교환", "body": "비용"}))], draft_check=check)
+
+    events = await run("점검해줘", chat, request_type="duplicate_check")
+
+    result = final(events)
+    dc = result["draft_check"]
+    assert [(p["post_id"], p["title"]) for p in dc["related_posts"]] == [(real, "문맥 교환 비용이 궁금합니다")]
+    assert (dc["suggestion"], dc["comment_post_id"]) == ("new_post", None)  # 지어낸 글에는 댓글을 권하지 않는다
+    assert dc["recommended_tags"] == ["OS", "문맥교환"]
+    assert result["answer"] == "기존 글에 댓글을 다세요"
+
+
+async def test_comment_suggestion_follows_comment_target(client):
+    real = add_post(indexed=True)
+    check = DraftCheck(
+        duplicate_reason="같다", duplicate_level="high", related_posts=[], suggestion_reason="답이 있다",
+        comment_post_id=real, improved_title="t", recommended_tags=[], answer=f"[#{real}]에 댓글을 다세요",
+    )
+    chat = ScriptedChat([calls(("detect_duplicate", {"title": "문맥 교환", "body": "비용"}))], draft_check=check)
+
+    dc = final(await run("점검해줘", chat, request_type="duplicate_check"))["draft_check"]
+
+    assert (dc["suggestion"], dc["comment_post_id"]) == ("comment", real)
+
+
+async def test_final_llm_failure_still_reports_tools(client):
+    post_id = add_post()
+    chat = ScriptedChat([calls(("get_post", {"post_id": post_id}))], fail_final=True)
+
+    events = await run("요약", chat, request_type="comment_summary")
+
+    result = final(events)
+    assert result["status"] == "failed" and "최종 답변을 만들지 못했습니다" in result["answer"]
+    assert result["tools_used"] == [{"tool": "get_post", "calls": 1, "failed": 0}]
+    saved, _ = stored_run(events[0]["run_id"])
+    assert saved.status == "failed"
+
+
+# ---------- API ----------
+
+
+def sse_events(response) -> list[dict]:
+    return [json.loads(line.removeprefix("data: ")) for line in response.iter_lines() if line.startswith("data: ")]
+
+
+def test_run_api_streams_events_and_saves_run(client, monkeypatch):
+    post_id = add_post()
+    monkeypatch.setattr(agent, "get_chat_model", lambda: ScriptedChat([calls(("get_post", {"post_id": post_id}))]))
+
+    with client.stream("POST", "/api/agent/run", json={"request": "요약해줘", "request_type": "comment_summary"}) as res:
+        assert res.status_code == 200
+        assert res.headers["content-type"].startswith("text/event-stream")
+        events = sse_events(res)
+
+    assert events[0]["type"] == "started" and events[-1]["type"] == "final"
+    stored = client.get(f"/api/agent/runs/{events[0]['run_id']}").json()
+    assert stored["status"] == "completed" and stored["request_type"] == "comment_summary"
+    assert [s["type"] for s in stored["steps"]] == [e["type"] for e in events]
+    assert [c["tool_name"] for c in stored["tool_calls"]] == ["get_post"]
+
+
+@pytest.mark.parametrize("body", [{"request": "   "}, {"request": "요약", "request_type": "unknown"}])
+def test_run_api_validates_request(client, body):
+    assert client.post("/api/agent/run", json=body).status_code == 422
+
+
+def test_missing_run_is_404(client):
+    assert client.get("/api/agent/runs/999").status_code == 404
+
+
+def test_post_mentions_become_citations_only_for_seen_posts():
+    seen = {23: "문맥 교환", 5: "DP"}
+    text = "post 23에 댓글을 다세요. post_id 23과 글 5번, 게시글 #23 참고. post 999는 없다. [#23]은 그대로. 2023년"
+    assert agent.link_post_mentions(text, seen) == (
+        "[#23]에 댓글을 다세요. [#23]과 [#5], [#23] 참고. post 999는 없다. [#23]은 그대로. 2023년"
+    )
+    # 프롬프트의 형식 설명을 글자 그대로 따라 쓴 경우. tool 결과에 없는 글은 링크가 되지 않게 괄호를 뗀다
+    assert agent.link_post_mentions("[#글 23] 제목, [#글ID] 5 제목, [#999]", seen) == "[#23] 제목, [#5] 제목, #999"

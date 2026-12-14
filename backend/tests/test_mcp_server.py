@@ -85,10 +85,10 @@ def error_text(result) -> str:
 # ---------- tool 목록과 schema ----------
 
 
-async def test_lists_four_tools_with_input_schemas(mcp_client):
+async def test_lists_five_tools_with_input_schemas(mcp_client):
     tools = {t.name: t for t in (await mcp_client.list_tools()).tools}
 
-    assert set(tools) == {"get_post", "search_posts", "detect_duplicate", "suggest_tags"}
+    assert set(tools) == {"get_post", "search_posts", "rag_search", "detect_duplicate", "suggest_tags"}
     assert tools["get_post"].input_schema["properties"]["post_id"]["minimum"] == 1
     assert tools["search_posts"].input_schema["properties"]["limit"]["maximum"] == 20
     assert set(tools["detect_duplicate"].input_schema["required"]) == {"title", "body"}
@@ -285,3 +285,44 @@ async def test_tag_limit(mcp_client, cosine_embeddings):
     result = await mcp_client.call_tool("suggest_tags", {"title": "초안", "body": "cos=0.9", "limit": 2})
 
     assert len(result.structured_content["tags"]) == 2
+
+
+# ---------- rag_search ----------
+
+
+class QueryCosineEmbeddings(CosineEmbeddings):
+    """질문(query) embedding도 'cos=' 표시를 따른다. 질문 형식 prefix가 붙었는지 기록한다."""
+
+    inputs: list[str] = []
+
+    def embed_query(self, text):
+        QueryCosineEmbeddings.inputs.append(text)
+        return self.embed_documents([text])[0]
+
+
+@pytest.fixture
+def query_embeddings(monkeypatch):
+    QueryCosineEmbeddings.inputs = []
+    monkeypatch.setattr(embedding, "get_embeddings", QueryCosineEmbeddings)
+
+
+async def test_rag_search_returns_posts_with_chunks(mcp_client, query_embeddings):
+    near = add_post("문맥 교환 비용", "TLB와 캐시", vector=axis(0))
+    add_post("무관한 글", vector=axis(5))
+
+    result = await mcp_client.call_tool("rag_search", {"question": "문맥 교환이 왜 비싸요? cos=0.8", "limit": 1})
+
+    data = result.structured_content
+    assert data["below_threshold"] is False and data["threshold"] == settings.rag_min_similarity
+    [post] = data["posts"]
+    assert post["post_id"] == near and post["similarity"] == pytest.approx(0.8, abs=1e-3)
+    assert post["chunks"] == ["제목: 문맥 교환 비용\n\nTLB와 캐시"]
+    assert QueryCosineEmbeddings.inputs[0].startswith("task: question answering | query: ")
+
+
+async def test_rag_search_flags_weak_evidence(mcp_client, query_embeddings):
+    add_post("먼 글", vector=axis(0))
+
+    result = await mcp_client.call_tool("rag_search", {"question": f"쿠버네티스 cos={settings.rag_min_similarity - 0.05}"})
+
+    assert result.structured_content["below_threshold"] is True

@@ -2,7 +2,7 @@
 
 정글 학습 게시판에 RAG, MCP, Agent를 붙여, 게시글 데이터가 AI 검색, 도구 호출, 에이전트 판단에 어떻게 쓰이는지 직접 구현해 보는 프로젝트입니다.
 
-> 진행 중입니다. 게시판, RAG 질의응답, MCP tool까지 동작합니다. Agent와 "AI로 점검"은 구현 중입니다. 설계 결정은 [docs/decisions.md](docs/decisions.md)에 있습니다.
+> 게시판, RAG 질의응답, MCP tool, Agent와 "AI로 점검"까지 동작합니다. 남은 것은 README의 결과 정리입니다. 설계 결정은 [docs/decisions.md](docs/decisions.md)에 있습니다.
 
 ## 사용 기술
 
@@ -50,7 +50,7 @@ npm run dev
 
 LLM 연결 확인: `cd backend && uv run python -m app.check_llm`
 
-MCP tool 확인: `cd backend && uv run python -m app.mcp_demo` (MCP 서버를 stdio로 띄워 tool 4개와 오류 응답을 차례로 부릅니다)
+MCP tool 확인: `cd backend && uv run python -m app.mcp_demo` (MCP 서버를 stdio로 띄워 tool과 오류 응답을 차례로 부릅니다)
 
 API 테스트: `cd backend && uv run pytest` (Docker의 `board_test` DB를 씁니다)
 
@@ -83,9 +83,11 @@ API 테스트: `cd backend && uv run pytest` (Docker의 `board_test` DB를 씁�
 | 화면 | 경로 | 상태 |
 | --- | --- | --- |
 | 게시글 목록 | `/` | 제목, 작성자, 태그, 작성일, 댓글 수 |
-| 게시글 상세 | `/posts/:id` | 본문, 댓글, 댓글 작성. AI 요약 버튼은 Agent 구현 후 연결 |
-| 게시글 작성 | `/new` | 제목, 본문, 태그, 작성자. "AI로 점검"은 Agent 구현 후 연결 |
-| AI 도우미 | `/assistant` | 질문 입력, 답변(본문의 `[#ID]`는 게시글 링크), 참고 게시글 목록. 근거가 없으면 "근거 부족"을 보여 줍니다. "검색된 글"을 펼치면 검색된 글과 유사도, 답에 쓰였는지를 볼 수 있습니다 |
+| 게시글 상세 | `/posts/:id` | 본문, 댓글, 댓글 작성. "AI 요약"을 누르면 Agent가 글과 댓글을 읽고 흐름을 정리합니다 |
+| 게시글 작성 | `/new` | 제목, 본문, 태그, 작성자. "AI로 점검"을 누르면 Agent가 중복 가능성, 새 글/댓글 제안, 개선된 제목과 추천 태그([적용]), 관련 게시글을 보여 줍니다 |
+| AI 도우미 | `/assistant` | "RAG 질문" 탭: 질문 입력, 답변(본문의 `[#ID]`는 게시글 링크), 참고 게시글 목록. 근거가 없으면 "근거 부족"을 보여 줍니다. "검색된 글"을 펼치면 검색된 글과 유사도, 답에 쓰였는지를 볼 수 있습니다. "Agent 요청" 탭: 자유 요청을 Agent가 분류하고 tool을 골라 처리합니다 |
+
+Agent를 부르는 화면은 모두 실행 단계(분류, 라운드별 tool 선택, tool 결과, 차단, 한도)를 도착하는 대로 보여 주고, 끝나면 사용한 tool, 실패한 tool과 이유, 알림을 보여 줍니다.
 
 ## API 목록
 
@@ -96,7 +98,8 @@ API 테스트: `cd backend && uv run pytest` (Docker의 `board_test` DB를 씁�
 | POST | `/api/posts` | 게시글 작성 | ✅ |
 | POST | `/api/posts/<id>/comments` | 댓글 작성 | ✅ |
 | POST | `/api/rag/ask` | 게시판 데이터 기반 질문 답변. 답변, 근거 부족 여부, 참고 게시글, 검색된 글과 유사도를 돌려줍니다 | ✅ |
-| POST | `/api/agent/run` | 자연어 요청을 받아 Agent 실행 | 예정 |
+| POST | `/api/agent/run` | 자연어 요청(`request`, 화면이 정할 때는 `request_type`)을 받아 Agent를 실행하고, 단계 이벤트를 SSE(`text/event-stream`)로 보냅니다 | ✅ |
+| GET | `/api/agent/runs/<id>` | 저장된 Agent 실행 기록(요청, 유형, 단계, 최종 결과, MCP tool 호출 로그) | ✅ |
 
 FastAPI 자동 문서: http://localhost:8000/docs
 
@@ -107,7 +110,8 @@ posts (id, title, body, author, created_at)
 comments (id, post_id → posts, author, body, created_at)
 tags (id, name UNIQUE)
 post_tags (post_id → posts, tag_id → tags)
-agent_runs (id, request, request_type, final_answer, status, created_at, finished_at)
+chunks (id, post_id → posts, seq, text, embedding vector(768))
+agent_runs (id, request, request_type, final_answer, status, steps JSONB, result JSONB, created_at, finished_at)
 tool_calls (id, run_id → agent_runs, tool_name, input JSONB, output JSONB, error, duration_ms, created_at)
 ```
 
@@ -125,6 +129,7 @@ Seed 데이터(`backend/seed/posts.json`)는 2026년 11월 9일부터 12월 10�
 | --- | --- | --- |
 | `search_posts` | `keyword`, `tag`, `since`, `until`(YYYY-MM-DD, 한국 시간), `limit`(1~20) | 조건에 맞는 글 수와 최신순 글 목록(제목, 태그, 댓글 수, 키워드 주변 snippet). 키워드는 제목·본문·태그 부분 일치 |
 | `get_post` | `post_id`(1 이상) | 글의 제목, 본문, 태그, 작성자, 작성일, 댓글 전체 |
+| `rag_search` | `question`, `limit`(1~10) | 질문과 의미가 가까운 글과 원문 조각(chunk), 유사도. 1등 유사도가 `RAG_MIN_SIMILARITY`보다 낮으면 `below_threshold: true` |
 | `detect_duplicate` | 초안 `title`, `body`, `limit`(1~10) | 중복 가능성 `high`/`possible`/`low`, 1등 유사도, 비슷한 글 목록(유사도, 가장 비슷한 부분) |
 | `suggest_tags` | 초안 `title`, `body`, `limit`(1~10) | 게시판에 있는 태그 중 추천 태그와 점수, 근거(초안에 나왔는지, 어느 비슷한 글에 달렸는지) |
 
@@ -144,7 +149,37 @@ npx @modelcontextprotocol/inspector uv --directory backend run python -m app.mcp
 
 ## Agent 처리 흐름
 
-작성 예정
+LangGraph `StateGraph`로 직접 설계했습니다(`backend/app/agent.py`). tool은 MCP 서버에 in-memory MCP 클라이언트로 붙어 `tools/list`로 받고 `tools/call`로 부릅니다.
+
+```
+classify ──▶ decide ──(tool을 골랐다)──▶ act ──▶ decide …
+               └──(충분하다 / 한도)──▶ finalize ──▶ 끝
+```
+
+| 단계 | 하는 일 |
+| --- | --- |
+| 요청 이해 (`classify`) | 요청을 6개 유형 중 하나로 분류합니다(LLM 구조화 출력). "AI로 점검", "AI 요약"처럼 화면이 목적을 아는 버튼은 유형을 넘기고 분류를 건너뜁니다. 어느 유형에도 맞지 않으면 게시판 질문으로 처리합니다 |
+| 작업 판단과 tool 선택 (`decide`) | LLM이 그 유형에 허락된 tool 중에서 부를 것을 고릅니다. 첫 라운드는 tool 호출을 강제합니다(`tool_choice="required"`). tool을 더 부르지 않기로 하면 최종 답변으로 갑니다 |
+| tool 실행과 결과 확인 (`act`) | 고른 tool을 MCP로 부르고 결과를 LLM에게 돌려줍니다. 실패하면 `[코드] 이유`를 그대로 돌려줘 LLM이 인자를 고치거나 다른 tool을 쓰게 합니다 |
+| 최종 답변 (`finalize`) | 모은 tool 결과만 근거로 답합니다. "중복 글 확인"은 구조화 출력(중복 가능성, 관련 글, 댓글 대상 글, 개선된 제목, 추천 태그)입니다 |
+
+| 유형 | 예시 | 쓸 수 있는 tool |
+| --- | --- | --- |
+| 게시판 질문 답변 | "프로세스와 스레드 차이를 설명한 글을 찾아줘" | `rag_search`, `search_posts`, `get_post` |
+| 중복 글 확인 | "이 질문을 새 글로 올려도 될까?" ("AI로 점검") | `detect_duplicate`, `get_post`, `suggest_tags`, `search_posts` |
+| 글쓰기 보조 | "제목과 태그를 추천해줘" | `suggest_tags`, `detect_duplicate`, `search_posts`, `get_post` |
+| 댓글 요약 | "이 게시글 댓글 흐름을 정리해줘" ("AI 요약") | `get_post`, `search_posts` |
+| 운영자 보조 | "논쟁이 심한 댓글이 있는지 봐줘" | `search_posts`, `get_post` |
+| 주간 리포트 | "이번 주 많이 나온 주제를 알려줘" | `search_posts`, `get_post` |
+
+과제의 필수 항목은 이렇게 지킵니다.
+
+- **최대 반복:** LLM이 tool을 고르는 라운드는 5번, 실제 tool 호출은 모두 합쳐 10개까지입니다. 닿으면 모은 정보로 답하고 "반복 한도에 닿았다"는 알림을 붙입니다.
+- **같은 tool 무한 반복 방지:** 같은 tool을 같은 인자로 다시 부르면 실행하지 않고 "앞 결과를 써라"를 돌려줍니다. 같은 tool은 한 실행에서 3번까지만 부를 수 있고, 넘으면 tool 목록에서 뺍니다.
+- **tool 실패 반영:** 실패한 tool과 이유는 최종 답변 LLM에게 전달되고, 응답의 `failures`에도 코드가 붙입니다.
+- **사용한 tool 목록:** 응답의 `tools_used`(tool별 호출 수와 실패 수)를 실행 기록에서 코드가 만듭니다. LLM 출력에 맡기지 않습니다.
+- **실행 과정 로그:** 단계 이벤트를 `agent_runs.steps`에 저장하고, MCP까지 간 호출은 `tool_calls`에 `run_id`로 묶여 남습니다. `GET /api/agent/runs/<id>`로 볼 수 있습니다.
+- **LLM이 지어낸 글 번호:** tool 결과에 나온 글만 `[#ID]` 링크가 됩니다. "AI로 점검"의 관련 글과 댓글 대상 글도 tool 결과에 있는 글만 남깁니다.
 
 ## 통합 시나리오 실행 결과
 

@@ -51,6 +51,83 @@ export type RagAnswer = {
   retrieved: (RagSource & { similarity: number })[]
 }
 
+export type AgentRequestType =
+  | "board_question"
+  | "duplicate_check"
+  | "writing_help"
+  | "comment_summary"
+  | "moderation"
+  | "weekly_report"
+
+export type AgentToolUsage = { tool: string; calls: number; failed: number }
+
+export type DraftCheck = {
+  duplicate_level: "high" | "possible" | "low"
+  duplicate_reason: string
+  related_posts: { post_id: number; title: string; reason: string }[]
+  suggestion: "new_post" | "comment"
+  comment_post_id: number | null
+  suggestion_reason: string
+  improved_title: string
+  recommended_tags: string[]
+  answer: string
+}
+
+export type AgentResult = {
+  request_type: AgentRequestType
+  label: string
+  status: "completed" | "failed"
+  answer: string
+  /** "중복 글 확인" 유형일 때만 있다 */
+  draft_check: DraftCheck | null
+  /** 실제로 실행한 tool(처음 부른 순서) */
+  tools_used: AgentToolUsage[]
+  failures: { tool: string; error: string }[]
+  blocked: { tool: string; reason: string }[]
+  /** 한도 도달 같은 알림. 코드가 붙인다 */
+  notes: string[]
+  rounds: number
+}
+
+type ToolCallArgs = Record<string, unknown>
+
+/** POST /api/agent/run이 SSE로 보내는 단계 이벤트. elapsed_ms는 실행 시작부터 걸린 시간 */
+export type AgentEvent = { elapsed_ms: number } & (
+  | { type: "started"; run_id: number; request: string }
+  | {
+      type: "classified"
+      request_type: AgentRequestType | "other"
+      label: string
+      handled_as: AgentRequestType
+      by: "screen" | "llm" | "fallback"
+      reason: string
+      tools: string[]
+    }
+  | {
+      type: "decided"
+      round: number
+      tool_calls: { name: string; args: ToolCallArgs }[]
+      available: string[]
+      forced: boolean
+    }
+  | { type: "tool_started"; name: string; args: ToolCallArgs }
+  | {
+      type: "tool_finished"
+      name: string
+      args: ToolCallArgs
+      ok: boolean
+      error: string | null
+      duration_ms: number
+      summary: string | null
+    }
+  | { type: "blocked"; name: string; args: ToolCallArgs; reason: string }
+  | { type: "limit"; message: string }
+  | { type: "final"; result: AgentResult }
+  | { type: "error"; message: string }
+)
+
+export type AgentRunInput = { request: string; request_type?: AgentRequestType }
+
 export class ApiError extends Error {
   readonly status: number
 
@@ -101,4 +178,43 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ question }),
     }),
+  runAgent,
+}
+
+/**
+ * Agent를 실행하고 단계 이벤트를 받는 대로 onEvent로 넘긴다. 스트림이 끝나면 resolve한다.
+ * EventSource는 GET만 지원해서 fetch의 스트림을 직접 읽는다. 이벤트 하나는 "data: {JSON}" 줄과 빈 줄이다.
+ */
+async function runAgent(
+  input: AgentRunInput,
+  onEvent: (event: AgentEvent) => void,
+  signal?: AbortSignal
+): Promise<void> {
+  const res = await fetch("/api/agent/run", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+    signal,
+  })
+  if (!res.ok || !res.body) {
+    const body = await res.json().catch(() => null)
+    throw new ApiError(res.status, errorMessage(res.status, body))
+  }
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
+  let buffer = ""
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) break
+    buffer += value
+    const messages = buffer.split("\n\n")
+    buffer = messages.pop() ?? ""
+    for (const message of messages) {
+      const data = message
+        .split("\n")
+        .filter((line) => line.startsWith("data: "))
+        .map((line) => line.slice(6))
+        .join("\n")
+      if (data) onEvent(JSON.parse(data) as AgentEvent)
+    }
+  }
 }

@@ -1,0 +1,527 @@
+"""게시판 Agent: 요청을 분류하고, MCP tool을 골라 부르며 정보를 모은 뒤 최종 답변을 만든다.
+
+    classify ──▶ decide ──(tool을 골랐다)──▶ act ──▶ decide …
+                   └──(충분하다 / 한도)──▶ finalize ──▶ 끝
+
+- classify: 요청 유형을 정한다. 화면이 유형을 넘기면 LLM을 부르지 않는다.
+- decide:   LLM이 이 유형에 허락된 tool 중에서 부를 것을 고른다. 첫 라운드는 tool 호출을 강제한다.
+- act:      고른 tool을 MCP 클라이언트로 부른다. 같은 인자 재호출, tool별 횟수 초과는 실행하지 않고 막는다.
+- finalize: 모은 결과로 최종 답변을 만든다. 사용한 tool, 실패, 한도 알림은 코드가 실행 기록에서 붙인다.
+
+각 단계는 이벤트로 나가고(LangGraph custom stream), run_agent가 받아 agent_runs.steps에 쌓으면서 호출자에게 넘긴다.
+"""
+
+import json
+import logging
+import re
+import time
+from collections.abc import AsyncIterator, Awaitable, Callable
+from datetime import datetime
+from typing import Any, Literal, TypedDict
+from zoneinfo import ZoneInfo
+
+from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
+from langgraph.config import get_stream_writer
+from langgraph.graph import END, START, StateGraph
+from mcp import Client
+from pydantic import BaseModel, Field
+from sqlalchemy import func, update
+
+from app import mcp_server
+from app.db import SessionLocal
+from app.llm import get_chat_model
+from app.models import AgentRun
+
+logger = logging.getLogger(__name__)
+
+MAX_ROUNDS = 5  # LLM이 tool을 고르는 최대 횟수
+MAX_TOOL_CALLS = 10  # 한 실행에서 실제로 부르는 tool의 총수
+MAX_CALLS_PER_TOOL = 3  # 한 실행에서 같은 tool을 부르는 최대 횟수
+LLM_ATTEMPTS = 2  # Raon이 같은 말을 반복하다 한도에 걸리면 한 번 다시 부른다
+TOOL_RESULT_CHARS = 6000  # LLM에게 돌려주는 tool 결과 길이 상한
+KST = ZoneInfo("Asia/Seoul")
+
+RequestType = Literal[
+    "board_question", "duplicate_check", "writing_help", "comment_summary", "moderation", "weekly_report", "other"
+]
+TYPE_LABELS: dict[str, str] = {
+    "board_question": "게시판 질문 답변",
+    "duplicate_check": "중복 글 확인",
+    "writing_help": "글쓰기 보조",
+    "comment_summary": "댓글 요약",
+    "moderation": "운영자 보조",
+    "weekly_report": "주간 리포트",
+    "other": "기타",
+}
+# 유형마다 쓸 수 있는 tool. 앞에 둔 것이 그 유형의 주 tool이다
+TYPE_TOOLS: dict[str, list[str]] = {
+    "board_question": ["rag_search", "search_posts", "get_post"],
+    "duplicate_check": ["detect_duplicate", "get_post", "suggest_tags", "search_posts"],
+    "writing_help": ["suggest_tags", "detect_duplicate", "search_posts", "get_post"],
+    "comment_summary": ["get_post", "search_posts"],
+    "moderation": ["search_posts", "get_post"],
+    "weekly_report": ["search_posts", "get_post"],
+}
+TYPE_GUIDES: dict[str, str] = {
+    "board_question": "rag_search로 질문과 관련된 글을 찾는다. 글 전체나 댓글이 필요하면 get_post로 읽는다. "
+    "rag_search 결과의 below_threshold가 true면 게시판에 근거가 없을 가능성이 크다.",
+    "duplicate_check": "① detect_duplicate로 초안과 비슷한 글을 찾는다. ② 유사도가 높은 글 1~2개를 get_post로 읽어 "
+    "정말 같은 질문인지, 댓글에 이미 답이 있는지 확인한다. ③ suggest_tags로 태그 후보를 받는다.",
+    "writing_help": "suggest_tags로 태그 후보를 받고, 필요하면 detect_duplicate로 비슷한 글을 찾아 제목과 구성을 참고한다.",
+    "comment_summary": "요청에 글 ID가 있으면 get_post로 읽는다. ID가 없으면 search_posts로 글을 찾은 뒤 get_post로 읽는다.",
+    "moderation": "search_posts로 댓글이 많은 글을 찾고(comment_count), get_post로 댓글을 읽어 의견이 맞서거나 "
+    "말투가 거친 곳이 있는지 본다.",
+    "weekly_report": "search_posts에 since와 until을 주어 기간 안의 글을 모은다(limit은 20). 태그와 제목으로 주제를 묶는다. "
+    "'이번 주'는 오늘이 속한 월요일부터 오늘까지다. 기간 안의 글이 3개보다 적으면 최근 7일로 넓혀 한 번 더 찾는다.",
+}
+FINAL_GUIDES: dict[str, str] = {
+    "board_question": "질문에 답한다. 근거로 쓴 글은 문장 끝에 [#32]처럼 표시한다. tool 결과에 답이 없으면 게시판에서 근거를 "
+    "찾지 못했다고 말한다.",
+    "duplicate_check": "초안이 기존 글과 중복인지 판단하고 새 글로 올릴지, 기존 글에 댓글을 달지 제안한다. "
+    "같은 질문이 이미 있고 댓글에 답이 있으면 그 글에 댓글로 이어 묻기를 권한다(comment_post_id). "
+    "초안이 기존 글과 다른 점을 묻는다면 새 글을 권한다(comment_post_id는 null).",
+    "writing_help": "추천 제목(1~3개), 추천 태그, 본문 구성 제안을 준다.",
+    "comment_summary": "글의 질문과 댓글 흐름(누가 어떤 의견을 냈고 어떻게 정리됐는지)을 요약한다. 글 번호를 [#32]처럼 표시한다.",
+    "moderation": "의견이 맞서거나 말투가 거친 댓글이 있는 글을 [#32]처럼 글 번호와 함께 알려 주고, 어떤 점이 문제인지 짧게 설명한다. "
+    "없으면 없다고 말한다.",
+    "weekly_report": "기간 안에 많이 나온 주제를 3~5개로 묶어, 주제마다 대표 글을 [#32]처럼 보여 준다. "
+    "검색 기간을 넓혔다면 실제로 본 기간을 밝힌다.",
+}
+
+LIMIT_NOTE_ROUNDS = f"반복 한도 {MAX_ROUNDS}회에 닿아 여기까지 모은 정보로 답했습니다."
+LIMIT_NOTE_TOOL_CALLS = f"tool 호출 한도 {MAX_TOOL_CALLS}개에 닿아 여기까지 모은 정보로 답했습니다."
+
+
+# ---------- LLM 출력 형식 ----------
+
+
+class Classification(BaseModel):
+    request_type: RequestType = Field(description="요청 유형")
+    reason: str = Field(description="그렇게 분류한 이유 한 문장")
+
+
+class RelatedPost(BaseModel):
+    post_id: int
+    title: str
+    reason: str = Field(description="초안과 어떻게 관련되는지 한 문장")
+
+
+class DraftCheck(BaseModel):
+    # 근거를 먼저 쓰고 결정을 나중에 쓰게 칸 순서를 둔다.
+    # "새 글 / 댓글" 결정은 따로 받지 않고 comment_post_id 하나로 받는다. 두 칸으로 받으면 Raon이
+    # 이유에는 "댓글"을 쓰고 결정 칸에는 new_post를 넣는 일이 여러 번 있었다. 결정은 코드가 이 값으로 정한다.
+    duplicate_reason: str = Field(description="중복 판단의 근거. 비교한 글 번호를 [#32]처럼 쓴다")
+    duplicate_level: Literal["high", "possible", "low"] = Field(
+        description="high: 같은 질문이 이미 있다. possible: 겹치는 부분이 있다. low: 겹치지 않는다"
+    )
+    related_posts: list[RelatedPost] = Field(description="참고할 기존 글. tool 결과에 나온 글만")
+    suggestion_reason: str = Field(description="새 글로 올릴지, 기존 글에 댓글을 달지 판단한 이유. 글은 [#32]처럼 쓴다")
+    comment_post_id: int | None = Field(
+        description="새 글 대신 댓글을 달 기존 글 ID. 같은 질문이 이미 있으면 그 글 ID, 새 글로 올리는 게 낫다면 null"
+    )
+    improved_title: str = Field(description="질문이 잘 드러나게 고친 제목")
+    recommended_tags: list[str] = Field(description="추천 태그 3~5개. suggest_tags 결과를 우선한다")
+    answer: str = Field(
+        description="사용자에게 보여 줄 요약 2~4문장. comment_post_id와 같은 결론이어야 한다. 글은 [#32]처럼 쓴다"
+    )
+
+
+# ---------- 상태와 프롬프트 ----------
+
+
+class AgentState(TypedDict, total=False):
+    request: str
+    requested_type: str | None  # 화면이 지정한 유형
+    request_type: str  # 처리할 유형
+    messages: list[BaseMessage]
+    rounds: int
+    calls: list[dict[str, Any]]  # 실행했거나 막은 tool 호출 기록
+    notes: list[str]  # 코드가 최종 답변에 붙이는 알림
+    done: bool  # decide가 더 부르지 않기로 했거나 한도에 닿았다
+    result: dict[str, Any]
+
+
+def today() -> str:
+    now = datetime.now(KST)
+    return f"{now:%Y-%m-%d} ({'월화수목금토일'[now.weekday()]})"
+
+
+CLASSIFY_PROMPT = """너는 정글 학습 게시판의 AI 도우미다. 사용자 요청을 아래 유형 중 하나로 분류한다.
+
+- board_question: 게시판 글을 근거로 개념이나 문제를 묻거나, 어떤 내용을 다룬 글을 찾아 달라는 요청
+- duplicate_check: 쓰려는 질문이나 초안을 새 글로 올려도 되는지, 비슷한 글이 이미 있는지 묻는 요청
+- writing_help: 쓰려는 글의 제목, 태그, 구성을 추천해 달라는 요청
+- comment_summary: 특정 글의 댓글이나 토론 흐름을 정리해 달라는 요청
+- moderation: 논쟁이 심하거나 문제가 될 만한 글·댓글이 있는지 봐 달라는 운영자 요청
+- weekly_report: 특정 기간(이번 주 등)에 많이 나온 주제나 동향을 알려 달라는 요청
+- other: 위 어디에도 맞지 않는 요청"""
+
+
+def agent_system_prompt(request_type: str) -> str:
+    return f"""너는 정글 학습 게시판의 AI 도우미다. 오늘은 {today()}이다.
+요청 유형: {TYPE_LABELS[request_type]}
+
+tool을 불러 답에 필요한 정보를 모은다. {TYPE_GUIDES[request_type]}
+- 필요한 정보를 다 모았으면 tool을 더 부르지 말고 "충분합니다"라고만 답한다. 최종 답변은 다음 단계에서 따로 쓴다.
+- 같은 tool을 같은 인자로 다시 부르지 않는다. 앞 결과를 쓴다.
+- tool이 실패하면 오류 메시지를 읽고 인자를 고쳐 한 번 더 시도하거나, 다른 tool로 대신한다."""
+
+
+def final_system_prompt(request_type: str) -> str:
+    return f"""너는 정글 학습 게시판의 AI 도우미다. 오늘은 {today()}이다.
+아래 tool 결과만 근거로 사용자 요청에 답한다. tool 결과에 없는 글이나 내용을 지어내지 않는다.
+{FINAL_GUIDES[request_type]}
+실패한 tool이 있으면 그 때문에 무엇을 확인하지 못했는지 답에 밝힌다. 한국어로 간결하게 쓴다."""
+
+
+def final_user_message(request: str, calls: list[dict[str, Any]]) -> str:
+    blocks = []
+    for call in calls:
+        head = f"[{call['name']}] {json.dumps(call['args'], ensure_ascii=False)}"
+        if call["status"] == "ok":
+            blocks.append(f"{head}\n{_clip(json.dumps(call['output'], ensure_ascii=False))}")
+        elif call["status"] == "error":
+            blocks.append(f"{head}\n실패: {call['error']}")
+    results = "\n\n".join(blocks) or "(실행된 tool이 없다)"
+    return f"사용자 요청:\n{request}\n\ntool 결과:\n{results}"
+
+
+def _clip(text: str) -> str:
+    return text if len(text) <= TOOL_RESULT_CHARS else text[:TOOL_RESULT_CHARS] + " …(잘림)"
+
+
+async def _ainvoke_with_retry(call: Callable[[], Awaitable[Any]]) -> Any:
+    for attempt in range(LLM_ATTEMPTS):
+        try:
+            return await call()
+        except Exception:
+            if attempt == LLM_ATTEMPTS - 1:
+                raise
+            logger.warning("LLM 호출 실패, 다시 시도합니다", exc_info=True)
+
+
+def _call_key(name: str, args: dict[str, Any]) -> str:
+    return name + json.dumps(args, ensure_ascii=False, sort_keys=True)
+
+
+def openai_tool(tool) -> dict[str, Any]:
+    """MCP tools/list의 tool 하나를 LLM에 넘길 function 형식으로 바꾼다."""
+    return {"type": "function", "function": {"name": tool.name, "description": tool.description or "", "parameters": tool.input_schema}}
+
+
+# ---------- 그래프 ----------
+
+
+def build_graph(client: Client, tool_specs: dict[str, dict[str, Any]], run_id: int, chat: BaseChatModel):
+    async def classify(state: AgentState) -> AgentState:
+        emit = get_stream_writer()
+        if state.get("requested_type"):
+            request_type, by, reason = state["requested_type"], "screen", "화면에서 유형을 지정했다"
+        else:
+            try:
+                c = await _ainvoke_with_retry(
+                    lambda: chat.with_structured_output(Classification).ainvoke(
+                        [SystemMessage(CLASSIFY_PROMPT), HumanMessage(state["request"])]
+                    )
+                )
+                request_type, by, reason = c.request_type, "llm", c.reason
+            except Exception as e:
+                logger.exception("요청 분류 실패")
+                request_type, by, reason = "other", "fallback", f"분류 LLM 호출 실패({type(e).__name__})"
+        handled = "board_question" if request_type == "other" else request_type
+        notes = [] if handled == request_type else ["어느 유형에도 맞지 않아 게시판 질문으로 처리했습니다."]
+        emit(
+            {
+                "type": "classified",
+                "request_type": request_type,
+                "label": TYPE_LABELS[request_type],
+                "handled_as": handled,
+                "by": by,
+                "reason": reason,
+                "tools": TYPE_TOOLS[handled],
+            }
+        )
+        return {
+            "request_type": handled,
+            "messages": [SystemMessage(agent_system_prompt(handled)), HumanMessage(state["request"])],
+            "rounds": 0,
+            "calls": [],
+            "notes": notes,
+            "done": False,
+        }
+
+    async def decide(state: AgentState) -> AgentState:
+        emit = get_stream_writer()
+        calls = state["calls"]
+        executed = [c for c in calls if c["status"] != "blocked"]
+        stop_note = None
+        if state["rounds"] >= MAX_ROUNDS:
+            stop_note = LIMIT_NOTE_ROUNDS
+        elif len(executed) >= MAX_TOOL_CALLS:
+            stop_note = LIMIT_NOTE_TOOL_CALLS
+        available = [
+            name
+            for name in TYPE_TOOLS[state["request_type"]]
+            if sum(c["name"] == name for c in executed) < MAX_CALLS_PER_TOOL
+        ]
+        if stop_note is None and not available:
+            stop_note = f"이 유형에서 쓸 수 있는 tool을 모두 {MAX_CALLS_PER_TOOL}번씩 불러 여기까지 모은 정보로 답했습니다."
+        if stop_note:
+            emit({"type": "limit", "message": stop_note})
+            return {"done": True, "notes": state["notes"] + [stop_note]}
+
+        first = state["rounds"] == 0
+        llm = chat.bind_tools([tool_specs[n] for n in available], tool_choice="required" if first else None)
+        try:
+            ai: AIMessage = await _ainvoke_with_retry(lambda: llm.ainvoke(state["messages"]))
+        except Exception as e:
+            logger.exception("tool 선택 LLM 호출 실패")
+            note = f"tool을 고르는 LLM 호출이 실패해({type(e).__name__}) 여기까지 모은 정보로 답했습니다."
+            emit({"type": "limit", "message": note})
+            return {"done": True, "notes": state["notes"] + [note]}
+
+        round_no = state["rounds"] + 1
+        chosen = [{"name": tc["name"], "args": tc["args"]} for tc in ai.tool_calls]
+        emit({"type": "decided", "round": round_no, "tool_calls": chosen, "available": available, "forced": first})
+        return {"messages": state["messages"] + [ai], "rounds": round_no, "done": not ai.tool_calls}
+
+    async def act(state: AgentState) -> AgentState:
+        emit = get_stream_writer()
+        calls = list(state["calls"])
+        replies: list[ToolMessage] = []
+        allowed = TYPE_TOOLS[state["request_type"]]
+        for tc in state["messages"][-1].tool_calls:
+            name, args = tc["name"], tc["args"]
+            executed = [c for c in calls if c["status"] != "blocked"]
+            blocked = None
+            if name not in allowed:
+                blocked = f"이 요청 유형에서는 {name}을(를) 쓸 수 없다. 쓸 수 있는 tool: {', '.join(allowed)}"
+            elif any(c["key"] == _call_key(name, args) for c in executed):
+                blocked = "이미 같은 인자로 호출했다. 앞 결과를 써라."
+            elif sum(c["name"] == name for c in executed) >= MAX_CALLS_PER_TOOL:
+                blocked = f"{name}은(는) 한 실행에서 {MAX_CALLS_PER_TOOL}번까지만 부를 수 있다."
+            elif len(executed) >= MAX_TOOL_CALLS:
+                blocked = f"한 실행에서 tool은 모두 {MAX_TOOL_CALLS}번까지만 부를 수 있다."
+
+            record: dict[str, Any] = {"name": name, "args": args, "key": _call_key(name, args)}
+            if blocked:
+                record |= {"status": "blocked", "error": blocked}
+                emit({"type": "blocked", "name": name, "args": args, "reason": blocked})
+                replies.append(ToolMessage(content=f"[blocked] {blocked}", tool_call_id=tc["id"]))
+                calls.append(record)
+                continue
+
+            emit({"type": "tool_started", "name": name, "args": args})
+            started = time.perf_counter()
+            result = await client.call_tool(name, args, meta={mcp_server.RUN_ID_META_KEY: run_id})
+            duration_ms = round((time.perf_counter() - started) * 1000)
+            if result.is_error:
+                error = "\n".join(c.text for c in result.content if getattr(c, "text", None))
+                record |= {"status": "error", "error": error, "duration_ms": duration_ms}
+                content = error
+            else:
+                record |= {"status": "ok", "output": result.structured_content, "duration_ms": duration_ms}
+                content = _clip(json.dumps(result.structured_content, ensure_ascii=False))
+            emit(
+                {
+                    "type": "tool_finished",
+                    "name": name,
+                    "args": args,
+                    "ok": not result.is_error,
+                    "error": record.get("error"),
+                    "duration_ms": duration_ms,
+                    "summary": summarize_output(name, record.get("output")),
+                }
+            )
+            replies.append(ToolMessage(content=content, tool_call_id=tc["id"]))
+            calls.append(record)
+        return {"messages": state["messages"] + replies, "calls": calls}
+
+    async def finalize(state: AgentState) -> AgentState:
+        emit = get_stream_writer()
+        request_type, calls = state["request_type"], state["calls"]
+        messages = [SystemMessage(final_system_prompt(request_type)), HumanMessage(final_user_message(state["request"], calls))]
+        notes = list(state["notes"])
+        draft_check = None
+        try:
+            if request_type == "duplicate_check":
+                check: DraftCheck = await _ainvoke_with_retry(
+                    lambda: chat.with_structured_output(DraftCheck).ainvoke(messages)
+                )
+                draft_check = clean_draft_check(check, seen_posts(calls))
+                answer = draft_check["answer"]
+            else:
+                reply = await _ainvoke_with_retry(lambda: chat.ainvoke(messages))
+                answer = link_post_mentions(reply.content if isinstance(reply.content, str) else str(reply.content), seen_posts(calls))
+            status = "completed"
+        except Exception as e:
+            logger.exception("최종 답변 생성 실패")
+            answer = f"최종 답변을 만들지 못했습니다({type(e).__name__}). 아래 tool 결과를 직접 확인해 주세요."
+            status = "failed"
+
+        result = {
+            "request_type": request_type,
+            "label": TYPE_LABELS[request_type],
+            "status": status,
+            "answer": answer.strip(),
+            "draft_check": draft_check,
+            "tools_used": tools_used(calls),
+            "failures": [{"tool": c["name"], "error": c["error"]} for c in calls if c["status"] == "error"],
+            "blocked": [{"tool": c["name"], "reason": c["error"]} for c in calls if c["status"] == "blocked"],
+            "notes": notes,
+            "rounds": state["rounds"],
+        }
+        emit({"type": "final", "result": result})
+        return {"result": result}
+
+    def after_decide(state: AgentState) -> str:
+        return "finalize" if state["done"] else "act"
+
+    graph = StateGraph(AgentState)
+    graph.add_node("classify", classify)
+    graph.add_node("decide", decide)
+    graph.add_node("act", act)
+    graph.add_node("finalize", finalize)
+    graph.add_edge(START, "classify")
+    graph.add_edge("classify", "decide")
+    graph.add_conditional_edges("decide", after_decide, ["act", "finalize"])
+    graph.add_edge("act", "decide")
+    graph.add_edge("finalize", END)
+    return graph.compile()
+
+
+# ---------- 결과 정리 ----------
+
+
+def tools_used(calls: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """실제로 실행한 tool을 처음 부른 순서대로, 호출 횟수와 실패 횟수와 함께."""
+    used: dict[str, dict[str, Any]] = {}
+    for c in calls:
+        if c["status"] == "blocked":
+            continue
+        entry = used.setdefault(c["name"], {"tool": c["name"], "calls": 0, "failed": 0})
+        entry["calls"] += 1
+        entry["failed"] += c["status"] == "error"
+    return list(used.values())
+
+
+def seen_posts(calls: list[dict[str, Any]]) -> dict[int, str]:
+    """tool 결과에 나온 글 ID와 제목. LLM이 지어낸 글 번호를 거르는 데 쓴다."""
+    seen: dict[int, str] = {}
+
+    def visit(value: Any) -> None:
+        if isinstance(value, dict):
+            pid = value.get("post_id", value.get("id"))
+            if isinstance(pid, int) and isinstance(value.get("title"), str):
+                seen.setdefault(pid, value["title"])
+            for v in value.values():
+                visit(v)
+        elif isinstance(value, list):
+            for v in value:
+                visit(v)
+
+    for c in calls:
+        if c["status"] == "ok":
+            visit(c["output"])
+    return seen
+
+
+POST_MENTION = re.compile(
+    r"\[#\s*(?:글|post)?\s*(?:ID)?\]?\s*(\d+)\]?"  # [#글 41], [#글ID] 32, [#post 7]
+    r"|\b(?:post_id|post|게시글|글)\s*#?(\d+)(?:번)?(?![\d\]])"  # post 23, 글 5번, 게시글 #23
+)
+
+
+def link_post_mentions(text: str, seen: dict[int, str]) -> str:
+    """"post 23", "글 23번" 같은 표기를 화면이 링크로 바꾸는 [#23]으로 고친다.
+
+    tool 결과에 나온 글만 [#ID]가 된다. 결과에 없는 글을 [#ID]로 쓰면(지어냈거나 프롬프트의 예시를 따라 쓴 경우)
+    링크가 되지 않게 #ID로 바꾼다.
+    """
+
+    def fix(m: re.Match) -> str:
+        post_id = int(m.group(1) or m.group(2))
+        if post_id in seen:
+            return f"[#{post_id}]"
+        return f"#{post_id}" if m.group(0).startswith("[") else m.group(0)
+
+    return POST_MENTION.sub(fix, text)
+
+
+def clean_draft_check(check: DraftCheck, seen: dict[int, str]) -> dict[str, Any]:
+    """tool 결과에 없는 글은 버리고 제목은 실제 제목으로 바꾼다. 댓글 대상 글이 있으면 댓글, 없으면 새 글을 제안한다."""
+    data = check.model_dump()
+    for key in ("answer", "duplicate_reason", "suggestion_reason"):
+        data[key] = link_post_mentions(data[key], seen)
+    data["related_posts"] = [{**p, "title": seen[p["post_id"]]} for p in data["related_posts"] if p["post_id"] in seen]
+    if data["comment_post_id"] not in seen:  # 지어낸 글 번호
+        data["comment_post_id"] = None
+    data["suggestion"] = "comment" if data["comment_post_id"] is not None else "new_post"
+    data["recommended_tags"] = list(dict.fromkeys(t.strip().lstrip("#") for t in data["recommended_tags"] if t.strip()))
+    return data
+
+
+def summarize_output(name: str, output: Any) -> str | None:
+    """단계 로그에 보여 줄 tool 결과 한 줄."""
+    if not isinstance(output, dict):
+        return None
+    if name == "get_post":
+        return f"#{output['id']} {output['title']} (댓글 {len(output['comments'])}개)"
+    if name == "search_posts":
+        return f"{output['total']}개 중 {len(output['posts'])}개: " + ", ".join(f"#{p['id']}" for p in output["posts"][:8])
+    if name in ("detect_duplicate", "rag_search"):
+        posts = output.get("similar_posts", output.get("posts", []))
+        head = f"중복 가능성 {output['level']}, " if name == "detect_duplicate" else ("근거 약함, " if output["below_threshold"] else "")
+        return head + ", ".join(f"#{p['post_id']}({p['similarity']:.2f})" for p in posts[:5])
+    if name == "suggest_tags":
+        return ", ".join(t["name"] for t in output["tags"])
+    return None
+
+
+# ---------- 실행 ----------
+
+
+async def run_agent(
+    request: str, *, request_type: str | None = None, chat: BaseChatModel | None = None
+) -> AsyncIterator[dict[str, Any]]:
+    """Agent를 실행하며 단계 이벤트를 내보낸다. 모든 이벤트는 agent_runs.steps에도 쌓인다."""
+    with SessionLocal() as db:
+        run = AgentRun(request=request, request_type=request_type, steps=[])
+        db.add(run)
+        db.commit()
+        run_id = run.id
+
+    started = time.perf_counter()
+    steps: list[dict[str, Any]] = []
+
+    def record(event: dict[str, Any]) -> dict[str, Any]:
+        event = {**event, "elapsed_ms": round((time.perf_counter() - started) * 1000)}
+        steps.append(event)
+        values: dict[str, Any] = {"steps": steps}
+        if event["type"] == "classified":
+            values["request_type"] = event["handled_as"]
+        if event["type"] in ("final", "error"):
+            result = event.get("result")
+            values |= {
+                "status": result["status"] if result else "failed",
+                "final_answer": result["answer"] if result else None,
+                "result": result,
+                "finished_at": func.now(),
+            }
+        with SessionLocal() as db:
+            db.execute(update(AgentRun).where(AgentRun.id == run_id).values(**values))
+            db.commit()
+        return event
+
+    yield record({"type": "started", "run_id": run_id, "request": request})
+    try:
+        async with Client(mcp_server.mcp) as client:
+            tool_specs = {t.name: openai_tool(t) for t in (await client.list_tools()).tools}
+            graph = build_graph(client, tool_specs, run_id, chat or get_chat_model())
+            initial: AgentState = {"request": request, "requested_type": request_type}
+            async for part in graph.astream(initial, stream_mode="custom", version="v2"):
+                yield record(part["data"])
+    except Exception as e:
+        logger.exception("Agent 실행 실패 (run %d)", run_id)
+        yield record({"type": "error", "message": f"Agent 실행 중 오류가 났습니다({type(e).__name__})."})

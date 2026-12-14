@@ -25,7 +25,8 @@ from sqlalchemy.orm import selectinload
 
 from app import posts as post_service
 from app.db import SessionLocal
-from app.embedding import DailyQuotaExceeded, embed_documents
+from app.config import settings
+from app.embedding import DailyQuotaExceeded, embed_documents, embed_query
 from app.models import Comment, Post, Tag, ToolCall
 from app.retriever import RetrievedPost, retrieve_by_vector
 from app.schemas import PostDetail
@@ -55,6 +56,7 @@ Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, ma
 Body = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20000)]
 Keyword = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 TagName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
+Question = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
 
 
 def tool_error(code: str, message: str) -> ToolError:
@@ -93,6 +95,21 @@ class DuplicateReport(BaseModel):
     top_similarity: float | None
     criteria: str
     similar_posts: list[SimilarPost]
+
+
+class RagSearchPost(BaseModel):
+    post_id: int
+    title: str
+    similarity: float = Field(description="질문과 가장 가까운 chunk의 cosine 유사도")
+    chunks: list[str] = Field(description="질문과 가까운 순서로 고른 이 글의 원문 조각")
+
+
+class RagSearchResult(BaseModel):
+    below_threshold: bool = Field(
+        description="가장 가까운 글의 유사도가 기준보다 낮다. true면 게시판에 답의 근거가 없을 가능성이 크다"
+    )
+    threshold: float
+    posts: list[RagSearchPost]
 
 
 class TagSuggestion(BaseModel):
@@ -160,7 +177,7 @@ async def log_tool_calls(ctx, call_next):
 
 mcp = MCPServer(
     "jungle-board",
-    instructions="정글 학습 게시판의 글을 검색하고 읽고, 새 글 초안의 중복 여부와 태그를 확인하는 tool입니다.",
+    instructions="정글 학습 게시판의 글을 검색하고(조건 검색, 의미 검색) 읽고, 새 글 초안의 중복 여부와 태그를 확인하는 tool입니다.",
     middleware=[log_tool_calls],
 )
 
@@ -237,6 +254,28 @@ def search_posts(
             for post, count in rows
         ]
     return SearchResult(total=total, posts=hits)
+
+
+@mcp.tool()
+def rag_search(
+    question: Annotated[Question, Field(description="게시판에서 답을 찾을 질문")],
+    limit: Annotated[int, Field(ge=1, le=10, description="돌려줄 글 수")] = 5,
+) -> RagSearchResult:
+    """질문과 의미가 가까운 게시글 원문 조각을 찾는다(RAG 검색). 답의 근거로 쓸 글 ID, 제목, 원문을 돌려준다.
+
+    질문을 embedding해 게시글 chunk와 cosine 유사도로 비교한다. 글자가 그대로 들어 있지 않아도 찾는다.
+    """
+    vector = _call_embedding(lambda: embed_query(question))
+    with SessionLocal() as db:
+        found = retrieve_by_vector(db, vector, k_posts=limit)
+    return RagSearchResult(
+        below_threshold=not found or found[0].similarity < settings.rag_min_similarity,
+        threshold=settings.rag_min_similarity,
+        posts=[
+            RagSearchPost(post_id=p.post_id, title=p.title, similarity=round(p.similarity, 3), chunks=[c.text for c in p.chunks])
+            for p in found
+        ],
+    )
 
 
 @mcp.tool()
@@ -319,12 +358,17 @@ def draft_document(title: str, body: str) -> str:
 
 
 def _embed_draft(title: str, body: str) -> list[float]:
+    return _call_embedding(lambda: embed_documents([draft_document(title, body)])[0])
+
+
+def _call_embedding(call):
+    """embedding API 오류를 Agent가 읽을 수 있는 tool 오류로 바꾼다."""
     try:
-        return embed_documents([draft_document(title, body)])[0]
+        return call()
     except DailyQuotaExceeded:
         raise tool_error(ERROR_EMBEDDING_QUOTA, "오늘 embedding API 한도를 다 써서 비슷한 글을 찾을 수 없습니다.") from None
     except Exception as e:
-        logger.exception("초안 embedding 실패")
+        logger.exception("embedding 실패")
         raise tool_error(ERROR_EMBEDDING_UNAVAILABLE, f"embedding API 호출에 실패했습니다({type(e).__name__}).") from None
 
 

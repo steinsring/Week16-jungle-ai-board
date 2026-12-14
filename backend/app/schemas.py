@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
@@ -78,3 +78,41 @@ class RagAskResponse(BaseModel):
     insufficient: bool  # 근거 부족이면 true. 이때 sources는 비어 있다
     sources: list[RagSource]  # 답에 실제로 쓴 글
     retrieved: list[RagRetrievedPost]  # 검색된 글 전체
+
+
+AgentRequestType = Literal[
+    "board_question", "duplicate_check", "writing_help", "comment_summary", "moderation", "weekly_report"
+]
+
+
+class AgentRunRequest(BaseModel):
+    request: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+    # 화면이 목적을 아는 버튼("AI로 점검", "AI 요약")은 유형을 넘겨 분류를 건너뛴다
+    request_type: AgentRequestType | None = None
+
+
+class AgentToolCallOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tool_name: str
+    input: dict[str, Any]
+    output: Any | None
+    error: str | None
+    duration_ms: int | None
+    created_at: datetime
+
+
+class AgentRunOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    request: str
+    request_type: str | None
+    status: str
+    final_answer: str | None
+    result: dict[str, Any] | None
+    steps: list[dict[str, Any]]
+    created_at: datetime
+    finished_at: datetime | None
+    tool_calls: list[AgentToolCallOut]  # MCP까지 간 호출(tool_calls 테이블)
