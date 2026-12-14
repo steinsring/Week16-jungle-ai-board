@@ -55,6 +55,7 @@ export function PostNewPage() {
         "본문:",
         body.trim(),
       ].join("\n"),
+      draft: { title: title.trim(), body: body.trim() },
     })
   }
 

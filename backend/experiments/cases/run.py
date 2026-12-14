@@ -26,7 +26,7 @@ SCENARIO = "\n".join(
     ]
 )
 CASES = [
-    ("S", "agent", {"request": SCENARIO, "request_type": "duplicate_check"}),
+    ("S", "agent", {"request": SCENARIO, "request_type": "duplicate_check", "draft": {"title": "", "body": DRAFT}}),
     ("T1", "rag", {"question": "SO_REUSEADDR 옵션은 왜 켜는 건가요?"}),
     ("T2", "rag", {"question": "쿠버네티스에서 HPA 오토스케일링은 어떻게 설정하나요?"}),
     ("T3", "agent", {"request": "프로세스와 스레드 차이를 설명한 글을 찾아줘"}),

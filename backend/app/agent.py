@@ -43,6 +43,8 @@ MAX_TOOL_CALLS = 10  # 한 실행에서 실제로 부르는 tool의 총수
 MAX_CALLS_PER_TOOL = 3  # 한 실행에서 같은 tool을 부르는 최대 횟수
 LLM_ATTEMPTS = 2  # Raon이 같은 말을 반복하다 한도에 걸리면 한 번 다시 부른다
 TOOL_RESULT_CHARS = 6000  # LLM에게 돌려주는 tool 결과 길이 상한
+DRAFT_TOOLS = ("detect_duplicate", "suggest_tags")  # 화면이 초안 원문을 넘기면 title, body를 원문으로 바꿔 부른다
+MIN_REASON_CHARS = 15  # 점검 결과의 설명 칸이 이보다 짧으면 다시 부른다
 KST = ZoneInfo("Asia/Seoul")
 
 RequestType = Literal[
@@ -114,12 +116,17 @@ class DraftCheck(BaseModel):
     # 근거를 먼저 쓰고 결정을 나중에 쓰게 칸 순서를 둔다.
     # "새 글 / 댓글" 결정은 따로 받지 않고 comment_post_id 하나로 받는다. 두 칸으로 받으면 Raon이
     # 이유에는 "댓글"을 쓰고 결정 칸에는 new_post를 넣는 일이 여러 번 있었다. 결정은 코드가 이 값으로 정한다.
-    duplicate_reason: str = Field(description="중복 판단의 근거. 비교한 글 번호를 [#글번호]처럼 쓴다")
+    duplicate_reason: str = Field(
+        description="중복 판단의 근거 1~2문장. 가장 비슷한 글을 [#글번호]로 들고, 그 유사도와 초안과 같은 점·다른 점을 쓴다"
+    )
     duplicate_level: Literal["high", "possible", "low"] = Field(
         description="high: 같은 질문이 이미 있다. possible: 겹치는 부분이 있다. low: 겹치지 않는다"
     )
     related_posts: list[RelatedPost] = Field(description="참고할 기존 글. tool 결과에 나온 글만")
-    suggestion_reason: str = Field(description="새 글로 올릴지, 기존 글에 댓글을 달지 판단한 이유. 글은 [#글번호]처럼 쓴다")
+    suggestion_reason: str = Field(
+        description="새 글로 올릴지, 기존 글에 댓글을 달지 판단한 이유 1~2문장. 근거가 된 글을 [#글번호]로 들고, "
+        "그 글의 댓글에 이미 답이 있는지 쓴다"
+    )
     comment_post_id: int | None = Field(
         description="새 글 대신 댓글을 달 기존 글 ID. 같은 질문이 이미 있으면 그 글 ID, 새 글로 올리는 게 낫다면 null"
     )
@@ -136,6 +143,7 @@ class DraftCheck(BaseModel):
 class AgentState(TypedDict, total=False):
     request: str
     requested_type: str | None  # 화면이 지정한 유형
+    draft: dict[str, str] | None  # 화면이 넘긴 초안 원문(title, body)
     request_type: str  # 처리할 유형
     messages: list[BaseMessage]
     rounds: int
@@ -246,10 +254,30 @@ async def _final_text(chat: BaseChatModel, messages: list[BaseMessage]) -> str:
     return text
 
 
+class ThinDraftCheck(RuntimeError):
+    """점검 결과의 설명 칸이 내용 없이 짧다("similar_posts", "새 글 금지"). 결과를 check에 담는다."""
+
+    def __init__(self, check: "DraftCheck", fields: list[str]):
+        super().__init__(f"짧은 설명 칸: {', '.join(fields)}")
+        self.check = check
+
+
+def thin_reasons(check: "DraftCheck") -> list[str]:
+    """너무 짧거나, 관련 글을 들었는데 글 번호가 하나도 없는 설명 칸."""
+    cites_posts = bool(check.related_posts) or check.comment_post_id is not None
+    return [
+        name
+        for name in ("duplicate_reason", "suggestion_reason")
+        if len(text := getattr(check, name).strip()) < MIN_REASON_CHARS or (cites_posts and not POST_MENTION.search(text))
+    ]
+
+
 async def _draft_check(chat: BaseChatModel, messages: list[BaseMessage]) -> "DraftCheck":
     check = await chat.with_structured_output(DraftCheck).ainvoke(messages)
     if not check.answer.strip():
         raise EmptyAnswer("빈 요약(answer)")
+    if fields := thin_reasons(check):
+        raise ThinDraftCheck(check, fields)
     return check
 
 
@@ -354,6 +382,8 @@ def build_graph(
         allowed = TYPE_TOOLS[state["request_type"]]
         for tc in state["messages"][-1].tool_calls:
             name, args = tc["name"], tc["args"]
+            if state.get("draft") and name in DRAFT_TOOLS:  # 판정 입력은 LLM이 옮겨 쓴 것이 아니라 사용자가 쓴 그대로
+                args = {**args, "title": state["draft"]["title"], "body": state["draft"]["body"]}
             executed = [c for c in calls if c["status"] != "blocked"]
             blocked = None
             if name not in allowed:
@@ -407,7 +437,10 @@ def build_graph(
         draft_check = None
         try:
             if request_type == "duplicate_check":
-                check: DraftCheck = await _ainvoke_with_retry(lambda: _draft_check(final_chat, messages))
+                try:
+                    check: DraftCheck = await _ainvoke_with_retry(lambda: _draft_check(final_chat, messages))
+                except ThinDraftCheck as e:  # 다시 불러도 설명이 짧으면 결론 칸은 정상이므로 그대로 쓴다
+                    check = e.check
                 draft_check = clean_draft_check(check, seen_posts(calls))
                 answer = draft_check["answer"]
             else:
@@ -572,7 +605,11 @@ def summarize_output(name: str, output: Any) -> str | None:
 
 
 async def run_agent(
-    request: str, *, request_type: str | None = None, chat: BaseChatModel | None = None
+    request: str,
+    *,
+    request_type: str | None = None,
+    chat: BaseChatModel | None = None,
+    draft: dict[str, str] | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
     """Agent를 실행하며 단계 이벤트를 내보낸다. 모든 이벤트는 agent_runs.steps에도 쌓인다."""
     with SessionLocal() as db:
@@ -618,7 +655,7 @@ async def run_agent(
                 tool_specs = {t.name: openai_tool(t) for t in (await client.list_tools()).tools}
                 final_chat = None if chat else get_chat_model(reasoning_effort=settings.agent_final_reasoning_effort)
                 graph = build_graph(client, tool_specs, run_id, chat or get_chat_model(), final_chat)
-                initial: AgentState = {"request": request, "requested_type": request_type}
+                initial: AgentState = {"request": request, "requested_type": request_type, "draft": draft}
                 async for part in graph.astream(initial, stream_mode="custom", version="v2"):
                     queue.put_nowait(record(part["data"]))
         except Exception as e:

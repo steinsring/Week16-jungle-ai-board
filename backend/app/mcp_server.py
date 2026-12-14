@@ -52,7 +52,7 @@ DUPLICATE_POSSIBLE = 0.73
 TAG_SOURCE_MIN_SIMILARITY = DUPLICATE_POSSIBLE
 TAG_MENTION_BONUS = 1.0  # 초안에 태그 이름이 그대로 나오면 더하는 점수
 
-Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+DraftTitle = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]  # 비어 있으면 본문 첫 문장을 쓴다
 Body = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20000)]
 Keyword = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 TagName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
@@ -285,8 +285,8 @@ def rag_search(
 
 @mcp.tool()
 def detect_duplicate(
-    title: Annotated[Title, Field(description="새 글 초안의 제목")],
     body: Annotated[Body, Field(description="새 글 초안의 본문")],
+    title: Annotated[DraftTitle, Field(description="새 글 초안의 제목. 비어 있으면 지어내지 말고 비워 둔다")] = "",
     limit: Annotated[int, Field(ge=1, le=10, description="돌려줄 비슷한 글 수")] = 5,
 ) -> DuplicateReport:
     """새 글 초안과 의미가 비슷한 기존 게시글을 찾고 중복 가능성을 판정한다.
@@ -312,8 +312,8 @@ def detect_duplicate(
 
 @mcp.tool()
 def suggest_tags(
-    title: Annotated[Title, Field(description="새 글 초안의 제목")],
     body: Annotated[Body, Field(description="새 글 초안의 본문")],
+    title: Annotated[DraftTitle, Field(description="새 글 초안의 제목. 비어 있으면 지어내지 말고 비워 둔다")] = "",
     limit: Annotated[int, Field(ge=1, le=10, description="추천할 태그 수")] = 5,
 ) -> TagSuggestions:
     """새 글 초안에 붙일 태그를 게시판에 이미 있는 태그 중에서 추천한다.
@@ -353,13 +353,25 @@ def suggest_tags(
 # ---------- 도우미 ----------
 
 
+DRAFT_TITLE_CHARS = 100  # 제목 대신 쓰는 첫 문장의 최대 길이
+
+
 def draft_document(title: str, body: str) -> str:
     """초안을 게시글 chunk와 같은 모양으로 만든다(app.chunking.post_document의 앞부분과 같다).
 
     embedding은 질문 형식이 아니라 문서 형식으로 한다. 실험에서 세 묶음(같은 질문, 주제만 같음, 무관)이
     겹치지 않고 갈린 형식은 문서 형식뿐이었다.
+    제목이 비어 있으면 본문 첫 문장을 제목 자리에 넣는다. 제목 없는 형식 중 이때 세 묶음의 간격이 가장 넓었다.
     """
+    title = title.strip() or first_sentence(body)
     return f"제목: {title}\n\n{body}"
+
+
+def first_sentence(text: str) -> str:
+    """첫 줄의 첫 문장(., ?, ! 뒤에 공백이 오는 곳까지). 길면 앞부분만 쓴다."""
+    line = text.strip().split("\n", 1)[0]
+    sentence = re.split(r"(?<=[.?!])\s", line, maxsplit=1)[0]
+    return sentence[:DRAFT_TITLE_CHARS].strip()
 
 
 def _embed_draft(title: str, body: str) -> list[float]:

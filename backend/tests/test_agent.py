@@ -59,6 +59,7 @@ class ScriptedChat:
         self.binds: list[tuple[list[str], Any]] = []  # (넘긴 tool 이름, tool_choice)
         self.decide_messages: list[list] = []
         self.final_messages = None
+        self.draft_check_calls = 0
 
     def bind_tools(self, tools, tool_choice=None):
         self.binds.append(([t["function"]["name"] for t in tools], tool_choice))
@@ -78,7 +79,11 @@ class ScriptedChat:
                 return self.classification
             return _Runnable(classify)
         assert schema is DraftCheck
-        return _Runnable(lambda messages: self._final(messages, self.draft_check))
+        def check(messages):  # draft_check가 목록이면 부를 때마다 하나씩 꺼낸다(짧은 설명 뒤 재시도 같은 경우)
+            self.draft_check_calls += 1
+            value = self.draft_check.pop(0) if isinstance(self.draft_check, list) else self.draft_check
+            return self._final(messages, value)
+        return _Runnable(check)
 
     async def ainvoke(self, messages):
         # final_text가 목록이면 부를 때마다 하나씩 꺼낸다(빈 답 뒤 재시도 같은 경우)
@@ -279,13 +284,13 @@ async def test_tool_failure_is_listed_and_given_to_final_llm(client):
 async def test_draft_check_keeps_only_posts_seen_in_tool_results(client):
     real = add_post("문맥 교환 비용이 궁금합니다", indexed=True)
     check = DraftCheck(
-        duplicate_reason=f"[#{real}]과 같다",
+        duplicate_reason=f"[#{real}]과 유사도 0.9로 같은 질문이다",
         duplicate_level="high",
         related_posts=[
             RelatedPost(post_id=real, title="LLM이 바꾼 제목", reason="같은 질문"),
             RelatedPost(post_id=999, title="지어낸 글", reason="없는 글"),
         ],
-        suggestion_reason="이미 답이 있다",
+        suggestion_reason=f"[#{real}]의 댓글에 이미 답이 있다",
         comment_post_id=999,
         improved_title="문맥 교환의 간접 비용은?",
         recommended_tags=["#OS", "OS", " 문맥교환 "],
@@ -306,8 +311,8 @@ async def test_draft_check_keeps_only_posts_seen_in_tool_results(client):
 async def test_comment_suggestion_follows_comment_target(client):
     real = add_post(indexed=True)
     check = DraftCheck(
-        duplicate_reason="같다", duplicate_level="high", related_posts=[], suggestion_reason="답이 있다",
-        comment_post_id=real, improved_title="t", recommended_tags=[], answer=f"[#{real}]에 댓글을 다세요",
+        duplicate_reason=f"[#{real}]과 유사도 0.9로 같은 질문이다", duplicate_level="high", related_posts=[],
+        suggestion_reason=f"[#{real}]의 댓글에 이미 답이 있다", comment_post_id=real, improved_title="t", recommended_tags=[], answer=f"[#{real}]에 댓글을 다세요",
     )
     chat = ScriptedChat([calls(("detect_duplicate", {"title": "문맥 교환", "body": "비용"}))], draft_check=check)
 
@@ -406,7 +411,14 @@ def test_run_api_streams_events_and_saves_run(client, monkeypatch):
     assert sorted(requested_efforts, key=str) == sorted([None, settings.agent_final_reasoning_effort], key=str)
 
 
-@pytest.mark.parametrize("body", [{"request": "   "}, {"request": "요약", "request_type": "unknown"}])
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"request": "   "},
+        {"request": "요약", "request_type": "unknown"},
+        {"request": "점검", "request_type": "duplicate_check", "draft": {"title": "", "body": "   "}},
+    ],
+)
 def test_run_api_validates_request(client, body):
     assert client.post("/api/agent/run", json=body).status_code == 422
 
@@ -476,9 +488,10 @@ async def test_references_fall_back_to_posts_read_with_get_post(client):
 async def test_draft_check_references_include_related_and_comment_target(client):
     real = add_post("문맥 교환 비용이 궁금합니다", indexed=True)
     check = DraftCheck(
-        duplicate_reason="같다", duplicate_level="high",
+        duplicate_reason=f"[#{real}]과 유사도 0.9로 같은 질문이다", duplicate_level="high",
         related_posts=[RelatedPost(post_id=real, title="t", reason="같은 질문")],
-        suggestion_reason="답이 있다", comment_post_id=real, improved_title="t", recommended_tags=[], answer="댓글을 다세요",
+        suggestion_reason=f"[#{real}]의 댓글에 이미 답이 있다", comment_post_id=real, improved_title="t", recommended_tags=[],
+        answer="댓글을 다세요",
     )
     chat = ScriptedChat([calls(("detect_duplicate", {"title": "문맥 교환", "body": "비용"}))], draft_check=check)
 
@@ -542,3 +555,79 @@ async def test_closing_after_final_keeps_completed_status(client):
     saved, _ = stored_run(events[0]["run_id"])
     assert saved.status == "completed"
     assert saved.steps[-1]["type"] == "final"
+
+
+# ---------- 초안 원문과 점검 설명 칸 ----------
+
+
+def draft_check(reason: str, suggestion: str, post_id: int | None) -> DraftCheck:
+    related = [RelatedPost(post_id=post_id, title="t", reason="같은 질문")] if post_id else []
+    return DraftCheck(
+        duplicate_reason=reason, duplicate_level="high", related_posts=related, suggestion_reason=suggestion,
+        comment_post_id=post_id, improved_title="t", recommended_tags=[], answer="요약입니다",
+    )
+
+
+async def test_draft_tools_get_the_screen_draft_not_the_llm_paraphrase(client):
+    draft = {"title": "", "body": "문맥 교환 비용이 헷갈립니다. 올려도 될까요?"}
+    chat = ScriptedChat(
+        [
+            calls(("detect_duplicate", {"title": "LLM이 지은 제목", "body": "LLM이 바꾼 본문", "limit": 3})),
+            calls(("suggest_tags", {"title": "또 지은 제목", "body": "구체적으로 궁금합니다"})),
+            calls(("detect_duplicate", {"title": "다른 제목", "body": "다른 본문", "limit": 3})),
+        ]
+    )
+
+    events = [e async for e in run_agent("점검해줘", request_type="duplicate_check", chat=chat, draft=draft)]
+
+    started = [(e["name"], e["args"]) for e in events if e["type"] == "tool_started"]
+    assert started == [
+        ("detect_duplicate", {**draft, "limit": 3}),  # limit처럼 초안이 아닌 인자는 LLM 값을 쓴다
+        ("suggest_tags", draft),
+    ]
+    # 원문으로 바꾸고 나면 셋째 호출은 첫째와 같은 호출이라 막힌다
+    assert [e["name"] for e in events if e["type"] == "blocked"] == ["detect_duplicate"]
+    _, logs = stored_run(events[0]["run_id"])
+    assert [log.input for log in logs] == [{**draft, "limit": 3}, draft]
+
+
+async def test_without_draft_llm_args_are_used(client):
+    args = {"title": "질문", "body": "본문"}
+    chat = ScriptedChat([calls(("detect_duplicate", args))])
+
+    events = await run("이 질문 올려도 돼? 질문: 본문", chat, request_type="duplicate_check")
+
+    assert [e["args"] for e in events if e["type"] == "tool_started"] == [args]
+
+
+async def test_thin_draft_check_reasons_are_retried(client):
+    real = add_post(indexed=True)
+    good = draft_check(f"[#{real}]과 유사도 0.9로 같은 질문이다", f"[#{real}]의 댓글에 이미 답이 있다", real)
+    chat = ScriptedChat(
+        [calls(("detect_duplicate", {"title": "문맥 교환", "body": "비용"}))],
+        draft_check=[draft_check("similar_posts", "새 글 금지", real), good],
+    )
+
+    dc = final(await run("점검해줘", chat, request_type="duplicate_check"))["draft_check"]
+
+    assert chat.draft_check_calls == 2
+    assert dc["duplicate_reason"] == f"[#{real}]과 유사도 0.9로 같은 질문이다"
+
+
+async def test_reason_without_post_number_is_thin_only_when_posts_are_related(client):
+    real = add_post(indexed=True)
+    no_number = draft_check("유사한 기존 글이 이미 게시판에 있습니다", f"[#{real}]의 댓글에 이미 답이 있다", real)
+    assert agent.thin_reasons(no_number) == ["duplicate_reason"]
+    low = draft_check("게시판에 비슷한 글이 없다(최고 유사도 0.61)", "겹치는 글이 없어 새 글로 올리는 게 낫다", None)
+    assert agent.thin_reasons(low) == []
+
+
+async def test_thin_reasons_after_retry_are_kept(client):
+    real = add_post(indexed=True)
+    thin = draft_check("유사한 기존 글 있음", "새 글 금지", real)
+    chat = ScriptedChat([calls(("detect_duplicate", {"title": "문맥 교환", "body": "비용"}))], draft_check=thin)
+
+    result = final(await run("점검해줘", chat, request_type="duplicate_check"))
+
+    assert chat.draft_check_calls == 2  # 한 번 다시 불렀다
+    assert result["status"] == "completed" and result["draft_check"]["duplicate_reason"] == "유사한 기존 글 있음"

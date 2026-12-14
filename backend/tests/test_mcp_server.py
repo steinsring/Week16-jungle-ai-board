@@ -13,7 +13,8 @@ from sqlalchemy import select
 from app import embedding
 from app.config import settings
 from app.db import SessionLocal
-from app.mcp_server import DUPLICATE_HIGH, DUPLICATE_POSSIBLE, RUN_ID_META_KEY, mcp
+from app.embedding import document_input
+from app.mcp_server import DUPLICATE_HIGH, DUPLICATE_POSSIBLE, RUN_ID_META_KEY, draft_document, mcp
 from app.models import AgentRun, Chunk, Comment, Post, Tag, ToolCall
 
 pytestmark = pytest.mark.anyio
@@ -91,7 +92,7 @@ async def test_lists_five_tools_with_input_schemas(mcp_client):
     assert set(tools) == {"get_post", "search_posts", "rag_search", "detect_duplicate", "suggest_tags"}
     assert tools["get_post"].input_schema["properties"]["post_id"]["minimum"] == 1
     assert tools["search_posts"].input_schema["properties"]["limit"]["maximum"] == 20
-    assert set(tools["detect_duplicate"].input_schema["required"]) == {"title", "body"}
+    assert set(tools["detect_duplicate"].input_schema["required"]) == {"body"}  # 제목은 비워도 된다
     assert all(t.description for t in tools.values())
 
 
@@ -269,10 +270,34 @@ async def test_embedding_failure_is_tool_error_with_reason(mcp_client, monkeypat
     assert code in logs()[0].error
 
 
-async def test_blank_draft_is_rejected(mcp_client):
-    result = await mcp_client.call_tool("detect_duplicate", {"title": "   ", "body": "본문"})
+async def test_blank_draft_body_is_rejected(mcp_client):
+    result = await mcp_client.call_tool("detect_duplicate", {"title": "제목", "body": "   "})
 
     assert "validation error" in error_text(result)
+
+
+@pytest.mark.parametrize("args", [{}, {"title": ""}, {"title": "   "}])
+async def test_draft_without_title_uses_first_sentence_as_title(mcp_client, offline_embeddings, args):
+    body = "문맥 교환 비용이 헷갈립니다. 이 질문을 올려도 될까요?"
+
+    result = await mcp_client.call_tool("detect_duplicate", {**args, "body": body})
+
+    assert not result.is_error, result.content
+    assert offline_embeddings.inputs == [document_input(f"제목: 문맥 교환 비용이 헷갈립니다.\n\n{body}")]
+
+
+@pytest.mark.parametrize(
+    ("body", "title"),
+    [
+        ("질문이 있습니다? 설명", "질문이 있습니다?"),
+        ("첫 줄\n둘째 줄", "첫 줄"),
+        ("마침표 없는 본문", "마침표 없는 본문"),
+        ("가" * 300, "가" * 100),
+    ],
+)
+def test_draft_document_takes_first_sentence_when_title_is_blank(body, title):
+    assert draft_document("", body) == f"제목: {title}\n\n{body}"
+    assert draft_document("제목 있음", body) == f"제목: 제목 있음\n\n{body}"
 
 
 # ---------- suggest_tags ----------

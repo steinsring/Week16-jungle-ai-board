@@ -128,7 +128,12 @@ export type AgentEvent = { elapsed_ms: number } & (
   | { type: "error"; message: string }
 )
 
-export type AgentRunInput = { request: string; request_type?: AgentRequestType }
+export type AgentRunInput = {
+  request: string
+  request_type?: AgentRequestType
+  /** 작성 화면의 초안 원문. 중복 판정과 태그 추천에는 LLM이 옮겨 쓴 것 대신 이 원문이 들어간다 */
+  draft?: { title: string; body: string }
+}
 
 export class ApiError extends Error {
   readonly status: number

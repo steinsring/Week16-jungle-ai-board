@@ -85,10 +85,18 @@ AgentRequestType = Literal[
 ]
 
 
+class AgentDraft(BaseModel):
+    """작성 화면의 초안 원문. 중복 판정과 태그 추천 tool에는 LLM이 옮겨 쓴 것 대신 이 원문이 들어간다."""
+
+    title: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] = ""
+    body: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20000)]
+
+
 class AgentRunRequest(BaseModel):
     request: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
     # 화면이 목적을 아는 버튼("AI로 점검", "AI 요약")은 유형을 넘겨 분류를 건너뛴다
     request_type: AgentRequestType | None = None
+    draft: AgentDraft | None = None  # "AI로 점검"이 넘긴다
 
 
 class AgentToolCallOut(BaseModel):
