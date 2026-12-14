@@ -1,4 +1,4 @@
-"""Line-delimited JSON-RPC transport for the six public tools."""
+"""Line-delimited JSON-RPC transport for registered public tools."""
 
 import json
 import sys
@@ -6,9 +6,8 @@ import sys
 from dotenv import load_dotenv
 
 from src import create_app
-from src.tools import TOOLS, handle_tool_call
-
-NAMES = {tool["name"] for tool in TOOLS}
+from src.tool_plugins import get_registry
+from src.tools import handle_tool_call
 
 
 def dispatch(request):
@@ -41,11 +40,15 @@ def dispatch(request):
     elif method == "ping":
         result = {}
     elif method == "tools/list":
-        result = {"tools": TOOLS}
+        result = {"tools": get_registry().public_schemas()}
     elif method == "tools/call":
         name = params.get("name")
         args = params.get("arguments", {})
-        if not isinstance(name, str) or name not in NAMES or not isinstance(args, dict):
+        if (
+            not isinstance(name, str)
+            or not get_registry().is_public(name)
+            or not isinstance(args, dict)
+        ):
             return error(-32602, "Unknown tool or invalid arguments")
         result = handle_tool_call(name, args)
     else:
