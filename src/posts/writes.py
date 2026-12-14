@@ -3,7 +3,7 @@
 from flask import current_app
 
 from src.chess_analysis import validate_position
-from src.db import get_db
+from src.db import write_transaction
 from src.errors import AppError
 
 from .queries import _utc, check_post_id
@@ -60,8 +60,7 @@ def create_post(
             fen = " ".join(fen.split())
         validate_position(fen, played_move_uci)
 
-    db = get_db()
-    with db:
+    with write_transaction() as db:
         post_id = db.execute(
             """INSERT INTO posts(title, body, author, fen, played_move_uci, is_sample)
                VALUES (?, ?, ?, ?, ?, ?)""",
@@ -87,8 +86,7 @@ def create_comment(post_id, author, body, *, reindex=True):
     check_post_id(post_id)
     author = _text("author", author)
     body = _text("body", body)
-    db = get_db()
-    with db:
+    with write_transaction() as db:
         row = db.execute(
             """INSERT INTO comments(post_id, author, body)
                SELECT id, ?, ? FROM posts WHERE id = ?

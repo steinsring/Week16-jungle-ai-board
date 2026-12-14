@@ -1,7 +1,9 @@
 """One SQLite connection per Flask application context."""
 
 import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
+from threading import Lock
 from uuid import uuid4
 
 from flask import Flask, current_app, g
@@ -19,6 +21,23 @@ def get_db() -> sqlite3.Connection:
     return g.db
 
 
+@contextmanager
+def read_guard():
+    """Shared-cache memory databases fail immediately on conflicting table locks."""
+    if "memory_uri" in current_app.extensions:
+        with current_app.extensions["db_write_lock"]:
+            yield
+    else:
+        yield
+
+
+@contextmanager
+def write_transaction():
+    """Serialize writes per app and commit or roll back before releasing the lock."""
+    with current_app.extensions["db_write_lock"], get_db() as db:
+        yield db
+
+
 def close_db(error=None):
     db = g.pop("db", None)
     if db is not None:
@@ -26,6 +45,7 @@ def close_db(error=None):
 
 
 def init_app(app: Flask):
+    app.extensions["db_write_lock"] = Lock()
     database = app.config["DATABASE"]
     if database == ":memory:":
         app.extensions["memory_uri"] = f"file:{uuid4().hex}?mode=memory&cache=shared"

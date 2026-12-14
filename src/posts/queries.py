@@ -3,7 +3,7 @@
 import json
 from datetime import UTC, date, datetime
 
-from src.db import get_db
+from src.db import get_db, read_guard
 from src.errors import AppError
 
 
@@ -40,6 +40,7 @@ def check_post_id(post_id):
         )
 
 
+@read_guard()
 def get_post(post_id):
     check_post_id(post_id)
     db = get_db()
@@ -94,6 +95,7 @@ def list_posts(keyword, tag, page, size, unanswered):
     return _query(keyword, tag, size, page=page, unanswered=unanswered)
 
 
+@read_guard()
 def _query(
     keyword, tag, size, *, page=None, unanswered=False, date_from=None, date_to=None
 ):
