@@ -1,6 +1,7 @@
 """README의 통합 시나리오와 테스트 질문 5개를 실제 서버로 실행하고 원자료를 results.json에 남긴다.
 
 실행: 서버를 띄운 뒤(./dev.sh) cd backend && uv run python -m experiments.cases.run [S T1 …]
+사례 ID를 주면 그 사례만 다시 돌려 results.json에서 그 항목만 바꾼다.
 LLM과 embedding을 실제로 부른다. 같은 입력이어도 실행마다 결과가 조금씩 다르다.
 """
 
@@ -45,7 +46,9 @@ def call(kind: str, body: dict):
 
 def main() -> None:
     only = set(sys.argv[1:])
-    out = {}
+    path = HERE / "results.json"
+    # 일부만 다시 돌리면 나머지 사례의 기존 결과는 남긴다
+    out = json.loads(path.read_text(encoding="utf-8")) if only and path.exists() else {}
     for case_id, kind, body in CASES:
         if only and case_id not in only:
             continue
@@ -53,7 +56,7 @@ def main() -> None:
         output = call(kind, body)
         out[case_id] = {"kind": kind, "input": body, "seconds": round(time.perf_counter() - started, 1), "output": output}
         print(case_id, out[case_id]["seconds"], "초")
-    (HERE / "results.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+    path.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 if __name__ == "__main__":

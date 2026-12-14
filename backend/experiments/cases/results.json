@@ -5,11 +5,11 @@
    "request": "다음 초안을 게시판에 새 글로 올려도 될지 점검해 줘. 비슷한 글이 이미 있는지, 새 글과 기존 글 댓글 중 무엇이 나을지, 더 나은 제목과 태그를 알려 줘.\n\n제목: (없음)\n태그: (없음)\n본문:\n프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다.\n이 질문을 게시판에 올려도 될까요?",
    "request_type": "duplicate_check"
   },
-  "seconds": 14.8,
+  "seconds": 10.8,
   "output": [
    {
     "type": "started",
-    "run_id": 2,
+    "run_id": 13,
     "request": "다음 초안을 게시판에 새 글로 올려도 될지 점검해 줘. 비슷한 글이 이미 있는지, 새 글과 기존 글 댓글 중 무엇이 나을지, 더 나은 제목과 태그를 알려 줘.\n\n제목: (없음)\n태그: (없음)\n본문:\n프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다.\n이 질문을 게시판에 올려도 될까요?",
     "elapsed_ms": 0
    },
@@ -26,7 +26,7 @@
      "suggest_tags",
      "search_posts"
     ],
-    "elapsed_ms": 9
+    "elapsed_ms": 8
    },
    {
     "type": "decided",
@@ -35,9 +35,8 @@
      {
       "name": "detect_duplicate",
       "args": {
-       "title": "프로세스와 스레드 문맥 교환 비용",
-       "body": "프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다.\n이 질문을 게시판에 올려도 될까요?",
-       "limit": 5
+       "title": "프로세스와 스레드 차이, 문맥 교환 비용 헷갈림",
+       "body": "프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다.\n이 질문을 게시판에 올려도 될까요?"
       }
      }
     ],
@@ -48,31 +47,29 @@
      "search_posts"
     ],
     "forced": true,
-    "elapsed_ms": 7233
+    "elapsed_ms": 5062
    },
    {
     "type": "tool_started",
     "name": "detect_duplicate",
     "args": {
-     "title": "프로세스와 스레드 문맥 교환 비용",
-     "body": "프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다.\n이 질문을 게시판에 올려도 될까요?",
-     "limit": 5
+     "title": "프로세스와 스레드 차이, 문맥 교환 비용 헷갈림",
+     "body": "프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다.\n이 질문을 게시판에 올려도 될까요?"
     },
-    "elapsed_ms": 7244
+    "elapsed_ms": 5069
    },
    {
     "type": "tool_finished",
     "name": "detect_duplicate",
     "args": {
-     "title": "프로세스와 스레드 문맥 교환 비용",
-     "body": "프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다.\n이 질문을 게시판에 올려도 될까요?",
-     "limit": 5
+     "title": "프로세스와 스레드 차이, 문맥 교환 비용 헷갈림",
+     "body": "프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다.\n이 질문을 게시판에 올려도 될까요?"
     },
     "ok": true,
     "error": null,
-    "duration_ms": 902,
-    "summary": "중복 가능성 high, #23(0.85), #25(0.83), #22(0.81), #62(0.77), #24(0.76)",
-    "elapsed_ms": 8146
+    "duration_ms": 657,
+    "summary": "중복 가능성 possible, #23(0.82), #22(0.81), #25(0.81), #62(0.76), #24(0.76)",
+    "elapsed_ms": 5726
    },
    {
     "type": "decided",
@@ -92,7 +89,7 @@
      "search_posts"
     ],
     "forced": false,
-    "elapsed_ms": 8598
+    "elapsed_ms": 5945
    },
    {
     "type": "tool_started",
@@ -100,7 +97,7 @@
     "args": {
      "post_id": 23
     },
-    "elapsed_ms": 8608
+    "elapsed_ms": 5955
    },
    {
     "type": "tool_finished",
@@ -110,9 +107,9 @@
     },
     "ok": true,
     "error": null,
-    "duration_ms": 30,
+    "duration_ms": 26,
     "summary": "#23 문맥 교환(context switch) 비용에는 정확히 뭐가 드는 건가요? (댓글 3개)",
-    "elapsed_ms": 8638
+    "elapsed_ms": 5981
    },
    {
     "type": "decided",
@@ -121,9 +118,8 @@
      {
       "name": "suggest_tags",
       "args": {
-       "title": "프로세스와 스레드 문맥 교환 비용",
-       "body": "프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다.\n이 질문을 게시판에 올려도 될까요?",
-       "limit": 5
+       "title": "문맥 교환(context switch) 비용에는 정확히 뭐가 드는 건가요?",
+       "body": "프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다. 구체적으로 어떤 비용이 드는지 궁금합니다."
       }
      }
     ],
@@ -134,31 +130,29 @@
      "search_posts"
     ],
     "forced": false,
-    "elapsed_ms": 9611
+    "elapsed_ms": 6567
    },
    {
     "type": "tool_started",
     "name": "suggest_tags",
     "args": {
-     "title": "프로세스와 스레드 문맥 교환 비용",
-     "body": "프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다.\n이 질문을 게시판에 올려도 될까요?",
-     "limit": 5
+     "title": "문맥 교환(context switch) 비용에는 정확히 뭐가 드는 건가요?",
+     "body": "프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다. 구체적으로 어떤 비용이 드는지 궁금합니다."
     },
-    "elapsed_ms": 9623
+    "elapsed_ms": 6575
    },
    {
     "type": "tool_finished",
     "name": "suggest_tags",
     "args": {
-     "title": "프로세스와 스레드 문맥 교환 비용",
-     "body": "프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다.\n이 질문을 게시판에 올려도 될까요?",
-     "limit": 5
+     "title": "문맥 교환(context switch) 비용에는 정확히 뭐가 드는 건가요?",
+     "body": "프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다. 구체적으로 어떤 비용이 드는지 궁금합니다."
     },
     "ok": true,
     "error": null,
-    "duration_ms": 540,
+    "duration_ms": 484,
     "summary": "스레드, OS, 문맥교환, 프로세스, 비용",
-    "elapsed_ms": 10164
+    "elapsed_ms": 7059
    },
    {
     "type": "decided",
@@ -171,7 +165,7 @@
      "search_posts"
     ],
     "forced": false,
-    "elapsed_ms": 12723
+    "elapsed_ms": 9067
    },
    {
     "type": "final",
@@ -179,31 +173,31 @@
      "request_type": "duplicate_check",
      "label": "중복 글 확인",
      "status": "completed",
-     "answer": "새 글로 올리지 말고 [#23]에 댓글로 질문하는 것을 추천합니다. 기존 댓글에 이미 좋은 답변이 달려 있어 중복 게시물을 피할 수 있습니다.",
+     "answer": "새 글로 올리기보다는 [#23]의 댓글로 이어서 질문하세요. 댓글 답변도 확인됐고, 제목과 태그는 개선된 형태처럼 제안함.",
      "draft_check": {
-      "duplicate_reason": "유사도가 가장 높은 글 [#23]의 제목과 본문이 초안 질문과 거의 일치합니다(top_similarity 0.852, high).",
-      "duplicate_level": "high",
+      "duplicate_reason": "유사한 기존 글 있음",
+      "duplicate_level": "possible",
       "related_posts": [
        {
         "post_id": 23,
         "title": "문맥 교환(context switch) 비용에는 정확히 뭐가 드는 건가요?",
-        "reason": "질문이 가장 일치하며 댓글에 레지스터 저장/복원, TLB, 캐시, 커널 모드/스케줄러 비용까지 답변이 있음."
+        "reason": "유사도 0.823로 가능한 중복"
        },
        {
-        "post_id": 25,
-        "title": "스레드 전환이 프로세스 전환보다 빠른 이유가 TLB 때문인가요?",
-        "reason": "TLB 관련 추가 맥락이지만 본문 유사도는 0.826으로 slightly lower."
+        "post_id": 22,
+        "title": "프로세스와 스레드의 차이를 정리해 봤습니다",
+        "reason": "유사하지만 문맥 교환 비용 질문은 아님"
        }
       ],
-      "suggestion_reason": "같은 질문을 새 글로 올리기보다 기존 글에 댓글로 이어가는 것이 적절합니다. 특히 [#23] 댓글에서 student04와 student09가 핵심 비용을 답변했고, student11도 이해 완료 댓글을 남겼습니다.",
+      "suggestion_reason": "동일 질문이 [#23]에 이미 있고, 댓글에 TLB·캐시 간접 비용과 커널 모드/스케줄러 비용 등 답변이 있으므로 새 글보다 해당 글에 댓글로 이어 묻는 것을 권합니다.",
       "comment_post_id": 23,
-      "improved_title": "문맥 교환 비용은 레지스터 저장/복원 외 무엇이 더 중요한가요?",
+      "improved_title": "문맥 교환 비용은 레지스터 저장 외에 어떤 항목이 있나요?",
       "recommended_tags": [
        "문맥교환",
        "OS",
        "스레드"
       ],
-      "answer": "새 글로 올리지 말고 [#23]에 댓글로 질문하는 것을 추천합니다. 기존 댓글에 이미 좋은 답변이 달려 있어 중복 게시물을 피할 수 있습니다.",
+      "answer": "새 글로 올리기보다는 [#23]의 댓글로 이어서 질문하세요. 댓글 답변도 확인됐고, 제목과 태그는 개선된 형태처럼 제안함.",
       "suggestion": "comment"
      },
      "references": [
@@ -212,8 +206,8 @@
        "title": "문맥 교환(context switch) 비용에는 정확히 뭐가 드는 건가요?"
       },
       {
-       "post_id": 25,
-       "title": "스레드 전환이 프로세스 전환보다 빠른 이유가 TLB 때문인가요?"
+       "post_id": 22,
+       "title": "프로세스와 스레드의 차이를 정리해 봤습니다"
       }
      ],
      "tools_used": [
@@ -238,7 +232,7 @@
      "notes": [],
      "rounds": 4
     },
-    "elapsed_ms": 14774
+    "elapsed_ms": 10824
    }
   ]
  },
@@ -249,7 +243,7 @@
   },
   "seconds": 1.6,
   "output": {
-   "answer": "SO_REUSEADDR은 bind 전에 설정하면, 이전 연결이 TIME_WAIT에 남아 있어도 해당 주소를 바로 재사용할 수 있게 해줍니다. Ctrl+C 후 바로 다시 실행할 때 생기는 `bind()`의 `Address already in use` 에러를 피하기 위해 켭니다.",
+   "answer": "SO_REUSEADDR을 켜는 이유는, Ctrl+C로 서버를 종료한 직후 이전 연결이 TIME_WAIT에 남아 있어서 bind()에서 Address already in use 에러가 나는 문제를 피하기 위해서입니다. 이 옵션을 설정하면 TIME_WAIT 상태의 소켓이라도 같은 주소·포트를 바로 재사용할 수 있습니다.",
    "insufficient": false,
    "sources": [
     {
@@ -291,7 +285,7 @@
   "input": {
    "question": "쿠버네티스에서 HPA 오토스케일링은 어떻게 설정하나요?"
   },
-  "seconds": 0.4,
+  "seconds": 0.5,
   "output": {
    "answer": "게시판에서 이 질문에 답할 근거를 찾지 못했습니다. 아직 이 내용을 다룬 게시글이 없는 것 같습니다.",
    "insufficient": true,
@@ -330,11 +324,11 @@
   "input": {
    "request": "프로세스와 스레드 차이를 설명한 글을 찾아줘"
   },
-  "seconds": 5.2,
+  "seconds": 19.4,
   "output": [
    {
     "type": "started",
-    "run_id": 3,
+    "run_id": 7,
     "request": "프로세스와 스레드 차이를 설명한 글을 찾아줘",
     "elapsed_ms": 0
    },
@@ -344,13 +338,13 @@
     "label": "게시판 질문 답변",
     "handled_as": "board_question",
     "by": "llm",
-    "reason": "프로세스와 스레드 차이를 설명한 게시판 글을 찾아 달라는 요청입니다.",
+    "reason": "프로세스와 스레드 차이를 다룬 게시글을 찾는 요청이다.",
     "tools": [
      "rag_search",
      "search_posts",
      "get_post"
     ],
-    "elapsed_ms": 497
+    "elapsed_ms": 15498
    },
    {
     "type": "decided",
@@ -369,7 +363,7 @@
      "get_post"
     ],
     "forced": true,
-    "elapsed_ms": 1713
+    "elapsed_ms": 15846
    },
    {
     "type": "tool_started",
@@ -377,7 +371,7 @@
     "args": {
      "question": "프로세스와 스레드 차이"
     },
-    "elapsed_ms": 1721
+    "elapsed_ms": 15855
    },
    {
     "type": "tool_finished",
@@ -387,9 +381,9 @@
     },
     "ok": true,
     "error": null,
-    "duration_ms": 511,
+    "duration_ms": 588,
     "summary": "#22(0.81), #25(0.71), #21(0.71), #62(0.69)",
-    "elapsed_ms": 2232
+    "elapsed_ms": 16444
    },
    {
     "type": "decided",
@@ -401,7 +395,7 @@
      "get_post"
     ],
     "forced": false,
-    "elapsed_ms": 4057
+    "elapsed_ms": 18200
    },
    {
     "type": "final",
@@ -409,7 +403,7 @@
      "request_type": "board_question",
      "label": "게시판 질문 답변",
      "status": "completed",
-     "answer": "프로세스와 스레드 차이를 설명한 글은 다음입니다.\n\n- **[#22]**: \"프로세스와 스레드의 차이를 정리해 봤습니다\"  \n  - 프로세스: 실행 중인 프로그램이며 독립된 가상 주소 공간을 갖고, 통신에는 파이프/소켓/공유 메모리 같은 IPC가 필요함.  \n  - 스레드: 같은 프로세스 안의 실행 흐름으로 코드·데이터·힙은 공유하고 스택과 레지스터만 따로 가짐. 메모리를 공유해 통신은 빠르지만 동기화 필요, 잘못된 접근 시 프로세스 전체가 영향받을 수 있음.  \n  - 스레드 전환은 같은 프로세스의 주소 공간이 유지되어 페이지 테이블 변경 없이 가능해서 일반적으로 더 가볍다고 설명함. [#22]",
+     "answer": "프로세스와 스레드 차이를 설명한 글은 [#22]입니다.\n\n[22] \"프로세스와 스레드의 차이를 정리해 봤습니다\"\n\n요약:\n- 프로세스: 실행 중인 프로그램, 독립된 가상 주소 공간(코드·데이터·힙·스택)을 가지며 다른 프로세스 메모리에 직접 접근 못 함. 통신은 파이프/소켓/공유 메모리 등 IPC 필요.\n- 스레드: 같은 프로세스 안의 실행 흐름으로 코드·데이터·힙을 공유하고 스택과 레지스터만 따로 가짐. 통신은 빠르지만 동기화 주의. 스레드 전환이 일반적으로 더 가볍습니다.",
      "draft_check": null,
      "references": [
       {
@@ -429,7 +423,7 @@
      "notes": [],
      "rounds": 2
     },
-    "elapsed_ms": 5148
+    "elapsed_ms": 19412
    }
   ]
  },
@@ -438,11 +432,11 @@
   "input": {
    "request": "논쟁이 심한 댓글이 있는지 봐줘"
   },
-  "seconds": 6.3,
+  "seconds": 9.1,
   "output": [
    {
     "type": "started",
-    "run_id": 4,
+    "run_id": 8,
     "request": "논쟁이 심한 댓글이 있는지 봐줘",
     "elapsed_ms": 0
    },
@@ -452,12 +446,12 @@
     "label": "운영자 보조",
     "handled_as": "moderation",
     "by": "llm",
-    "reason": "논쟁이 심한 댓글이 있는지 확인해 달라는 운영 관련 요청입니다.",
+    "reason": "사용자가 논쟁이 심한 댓글이 있는지 확인해 달라고 요청했으므로 'moderation' 유형으로 분류됩니다.",
     "tools": [
      "search_posts",
      "get_post"
     ],
-    "elapsed_ms": 753
+    "elapsed_ms": 907
    },
    {
     "type": "decided",
@@ -466,7 +460,8 @@
      {
       "name": "search_posts",
       "args": {
-       "limit": 10
+       "limit": 10,
+       "order_by": "comments"
       }
      }
     ],
@@ -475,27 +470,29 @@
      "get_post"
     ],
     "forced": true,
-    "elapsed_ms": 1553
+    "elapsed_ms": 1528
    },
    {
     "type": "tool_started",
     "name": "search_posts",
     "args": {
-     "limit": 10
+     "limit": 10,
+     "order_by": "comments"
     },
-    "elapsed_ms": 1561
+    "elapsed_ms": 1540
    },
    {
     "type": "tool_finished",
     "name": "search_posts",
     "args": {
-     "limit": 10
+     "limit": 10,
+     "order_by": "comments"
     },
     "ok": true,
     "error": null,
-    "duration_ms": 27,
-    "summary": "83개 중 10개: #83, #82, #81, #80, #79, #78, #77, #76",
-    "elapsed_ms": 1589
+    "duration_ms": 39,
+    "summary": "83개 중 10개: #75, #62, #56, #52, #83, #80, #68, #79",
+    "elapsed_ms": 1578
    },
    {
     "type": "decided",
@@ -506,6 +503,18 @@
       "args": {
        "post_id": 75
       }
+     },
+     {
+      "name": "get_post",
+      "args": {
+       "post_id": 62
+      }
+     },
+     {
+      "name": "get_post",
+      "args": {
+       "post_id": 52
+      }
      }
     ],
     "available": [
@@ -513,7 +522,7 @@
      "get_post"
     ],
     "forced": false,
-    "elapsed_ms": 2080
+    "elapsed_ms": 2102
    },
    {
     "type": "tool_started",
@@ -521,7 +530,7 @@
     "args": {
      "post_id": 75
     },
-    "elapsed_ms": 2088
+    "elapsed_ms": 2109
    },
    {
     "type": "tool_finished",
@@ -531,20 +540,59 @@
     },
     "ok": true,
     "error": null,
-    "duration_ms": 27,
+    "duration_ms": 29,
     "summary": "#75 RAG 답변 품질은 어떻게 평가하나요? (댓글 8개)",
-    "elapsed_ms": 2117
+    "elapsed_ms": 2140
+   },
+   {
+    "type": "tool_started",
+    "name": "get_post",
+    "args": {
+     "post_id": 62
+    },
+    "elapsed_ms": 2168
+   },
+   {
+    "type": "tool_finished",
+    "name": "get_post",
+    "args": {
+     "post_id": 62
+    },
+    "ok": true,
+    "error": null,
+    "duration_ms": 42,
+    "summary": "#62 프록시 동시성: 스레드 풀 vs 요청마다 스레드 생성 (댓글 8개)",
+    "elapsed_ms": 2182
+   },
+   {
+    "type": "tool_started",
+    "name": "get_post",
+    "args": {
+     "post_id": 52
+    },
+    "elapsed_ms": 2189
+   },
+   {
+    "type": "tool_finished",
+    "name": "get_post",
+    "args": {
+     "post_id": 52
+    },
+    "ok": true,
+    "error": null,
+    "duration_ms": 18,
+    "summary": "#52 malloc lab explicit free list: LIFO 삽입 vs 주소순 삽입 (댓글 7개)",
+    "elapsed_ms": 2199
    },
    {
     "type": "decided",
     "round": 3,
     "tool_calls": [],
     "available": [
-     "search_posts",
-     "get_post"
+     "search_posts"
     ],
     "forced": false,
-    "elapsed_ms": 4965
+    "elapsed_ms": 6530
    },
    {
     "type": "final",
@@ -552,12 +600,16 @@
      "request_type": "moderation",
      "label": "운영자 보조",
      "status": "completed",
-     "answer": "논쟁적이거나 말투가 거친 댓글은 없습니다.\n\n#32 “RAG 답변 품질은 어떻게 평가하나요?”([#75])에 댓글이 8개 있지만, student04·student13·student22 등이 서로 다른 평가 방법을 제안하고 서로 동의하는 형태로만 이어져 의견 충돌이나 거친 표현은 확인되지 않습니다.",
+     "answer": "뚜렷하게 말투가 거친 댓글은 없었습니다.\n\n다만 의견 대립이 있는 게시물로 다음을 참고할 수 있습니다:\n\n- [#62] “프록시 동시성: 스레드 풀 vs 요청마다 스레드 생성” — student02는 요청마다 생성이 충분하다고 했고, student15는 수천 연결 시 스레드 스택·문맥 교환 비용 때문에 스레드 풀이 낫다고 반박했습니다.\n- [#52] “malloc lab explicit free list…” — student04는 LIFO로 결과가 좋았다고 하고, student22는 주소순이 util이 더 높았다고 답해 두 의견이 갈렸습니다.\n\n가장 논쟁적인 수준은 #62의 기술적 의견 차이 정도입니다.",
      "draft_check": null,
      "references": [
       {
-       "post_id": 75,
-       "title": "RAG 답변 품질은 어떻게 평가하나요?"
+       "post_id": 62,
+       "title": "프록시 동시성: 스레드 풀 vs 요청마다 스레드 생성"
+      },
+      {
+       "post_id": 52,
+       "title": "malloc lab explicit free list: LIFO 삽입 vs 주소순 삽입"
       }
      ],
      "tools_used": [
@@ -568,7 +620,7 @@
       },
       {
        "tool": "get_post",
-       "calls": 1,
+       "calls": 3,
        "failed": 0
       }
      ],
@@ -577,7 +629,7 @@
      "notes": [],
      "rounds": 3
     },
-    "elapsed_ms": 6236
+    "elapsed_ms": 9040
    }
   ]
  },
@@ -586,11 +638,11 @@
   "input": {
    "request": "이번 주 많이 나온 주제를 알려줘"
   },
-  "seconds": 4.8,
+  "seconds": 6.9,
   "output": [
    {
     "type": "started",
-    "run_id": 5,
+    "run_id": 9,
     "request": "이번 주 많이 나온 주제를 알려줘",
     "elapsed_ms": 0
    },
@@ -600,12 +652,12 @@
     "label": "주간 리포트",
     "handled_as": "weekly_report",
     "by": "llm",
-    "reason": "특정 기간(이번 주)에 많이 나온 주제나 동향을 알려 달라는 요청이다.",
+    "reason": "이번 주에 많이 나온 주제를 알려 달라는 요청으로 주간 동향 보고 유형입니다.",
     "tools": [
      "search_posts",
      "get_post"
     ],
-    "elapsed_ms": 774
+    "elapsed_ms": 755
    },
    {
     "type": "decided",
@@ -614,9 +666,10 @@
      {
       "name": "search_posts",
       "args": {
-       "since": "2026-12-14",
+       "since": "2026-12-08",
        "until": "2026-12-14",
-       "limit": 20
+       "limit": 20,
+       "order_by": "recent"
       }
      }
     ],
@@ -625,31 +678,33 @@
      "get_post"
     ],
     "forced": true,
-    "elapsed_ms": 1407
+    "elapsed_ms": 1577
    },
    {
     "type": "tool_started",
     "name": "search_posts",
     "args": {
-     "since": "2026-12-14",
+     "since": "2026-12-08",
      "until": "2026-12-14",
-     "limit": 20
+     "limit": 20,
+     "order_by": "recent"
     },
-    "elapsed_ms": 1414
+    "elapsed_ms": 1588
    },
    {
     "type": "tool_finished",
     "name": "search_posts",
     "args": {
-     "since": "2026-12-14",
+     "since": "2026-12-08",
      "until": "2026-12-14",
-     "limit": 20
+     "limit": 20,
+     "order_by": "recent"
     },
     "ok": true,
     "error": null,
-    "duration_ms": 27,
-    "summary": "3개 중 3개: #83, #82, #81",
-    "elapsed_ms": 1441
+    "duration_ms": 38,
+    "summary": "19개 중 19개: #83, #82, #81, #80, #79, #78, #77, #76",
+    "elapsed_ms": 1626
    },
    {
     "type": "decided",
@@ -660,7 +715,7 @@
      "get_post"
     ],
     "forced": false,
-    "elapsed_ms": 3972
+    "elapsed_ms": 4648
    },
    {
     "type": "final",
@@ -668,20 +723,60 @@
      "request_type": "weekly_report",
      "label": "주간 리포트",
      "status": "completed",
-     "answer": "2026-12-14 하루 기준 가장 많이 나온 주제 3개입니다.\n\n1. **발표 방식 고민** — [#83] \"발표 때 라이브 시연 vs 녹화 영상, 뭐가 나을까요?\"  \n   LLM 응답 지연·이상 출력 때문에 라이브/녹화 선택이 고민이라는 글.\n\n2. **LLM 프롬프트 토큰 비용 절감** — [#82] \"LLM 비용을 줄이려면 프롬프트를 어떻게 줄여야 할까요?\"  \n   RAG 검색 결과를 통째로 넣어 입력 토큰이 수천 개가 된다는 질문.\n\n3. **팀 커밋 메시지 컨벤션** — [#81] \"커밋 메시지 컨벤션, 팀에서 어떻게 정하세요?\"  \n   `feat:`, `fix:` 등 접두사 사용 범위를 팀 규칙으로 정하는 글.",
+     "answer": "2026-12-08 ~ 2026-12-14\n\n1. LLM/프롬프트·비용 고민: [#82], [#73], [#72]\n2. Agent 동작 문제: [#79], [#39], [#37]\n3. RAG/임베딩 관련 내용: [#75], [#40], [#74]\n4. PostgreSQL/DB 성능·트랜잭션: [#78], [#77]\n5. 발표 공지·팀원 모집: [#76], [#80]",
      "draft_check": null,
      "references": [
-      {
-       "post_id": 83,
-       "title": "발표 때 라이브 시연 vs 녹화 영상, 뭐가 나을까요?"
-      },
       {
        "post_id": 82,
        "title": "LLM 비용을 줄이려면 프롬프트를 어떻게 줄여야 할까요?"
       },
       {
-       "post_id": 81,
-       "title": "커밋 메시지 컨벤션, 팀에서 어떻게 정하세요?"
+       "post_id": 73,
+       "title": "LLM 구조화 출력(JSON)이 가끔 깨져서 파싱 에러가 나요"
+      },
+      {
+       "post_id": 72,
+       "title": "function calling에서 tool 설명을 어떻게 써야 LLM이 잘 고르나요?"
+      },
+      {
+       "post_id": 79,
+       "title": "Agent가 같은 tool을 계속 부르는 문제"
+      },
+      {
+       "post_id": 39,
+       "title": "Agent 루프, LangGraph를 쓸까요 while 문으로 직접 짤까요?"
+      },
+      {
+       "post_id": 37,
+       "title": "MCP가 정확히 뭔가요? function calling이랑 뭐가 다르죠?"
+      },
+      {
+       "post_id": 75,
+       "title": "RAG 답변 품질은 어떻게 평가하나요?"
+      },
+      {
+       "post_id": 40,
+       "title": "pgvector에서 코사인 거리, 내적, L2 중 뭘 써야 하나요?"
+      },
+      {
+       "post_id": 74,
+       "title": "embedding API 429 에러 해결 후기 (무료 한도)"
+      },
+      {
+       "post_id": 78,
+       "title": "EXPLAIN ANALYZE로 느린 쿼리 찾은 후기"
+      },
+      {
+       "post_id": 77,
+       "title": "PostgreSQL 트랜잭션 격리 수준, READ COMMITTED면 충분한가요?"
+      },
+      {
+       "post_id": 76,
+       "title": "[공지] AI 주차 최종 발표 안내 (12/16)"
+      },
+      {
+       "post_id": 80,
+       "title": "나만무 팀원 구합니다 (웹 + AI)"
       }
      ],
      "tools_used": [
@@ -696,7 +791,7 @@
      "notes": [],
      "rounds": 2
     },
-    "elapsed_ms": 4751
+    "elapsed_ms": 6900
    }
   ]
  }
