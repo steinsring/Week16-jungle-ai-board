@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+.ruff_cache/
+*.sqlite*
+*.db
+*.faiss
+instance/
+.DS_Store
+.local-history/
+*.bundle
