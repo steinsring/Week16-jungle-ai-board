@@ -101,7 +101,7 @@ Agent를 부르는 화면은 모두 실행 단계(분류, 라운드별 tool 선�
   </tr>
   <tr>
     <td><img src="docs/images/assistant-rag.png" alt="RAG 질문: SO_REUSEADDR 질문의 답변, 참고 게시글 #16, 검색된 글 5개와 유사도"><br><sub>RAG 질문: 답변, 참고 게시글, 검색된 글과 유사도("답에 사용" 표시)</sub></td>
-    <td><img src="docs/images/assistant-agent.png" alt="Agent 요청: 운영자 보조로 분류되어 search_posts, search_comments를 부른 실행 단계 로그"><br><sub>Agent 요청: 분류, 라운드별 tool 선택과 결과, 걸린 시간</sub></td>
+    <td><img src="docs/images/assistant-agent.png" alt="Agent 요청: 운영자 보조로 분류되어 다섯 라운드에 걸쳐 search_posts, search_comments, get_post를 부른 실행 단계 로그"><br><sub>Agent 요청: 분류, 라운드별 tool 선택과 결과, 걸린 시간</sub></td>
   </tr>
 </table>
 
