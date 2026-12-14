@@ -129,11 +129,34 @@ seed는 파일 순서대로 번호를 매긴다. 처음 43개(#1~#43)로 chunkin
 
 게시판 글을 검색해서 LLM 답변의 근거로 쓴다. 색인, 검색, 답변 생성 세 단계로 나눴다.
 
-```
-[색인]  게시글 ──▶ 문서로 변환 ──▶ 160토큰 chunk ──▶ embedding(문서 형식) ──▶ chunks 테이블 (pgvector)
-[검색]  질문 ──▶ embedding(질문 형식) ──▶ cosine 유사도로 chunk 10개 ──▶ 글 단위로 묶어 5개
-[생성]  1등 유사도 < 0.60 ? ──예──▶ "근거 부족" (LLM을 부르지 않음)
-                          └─아니오─▶ 상위 chunk 5개를 context로 LLM 호출 ──▶ 답변 + 출처
+```mermaid
+flowchart TD
+    subgraph IDX["1. 색인 · 저장한 글만 다시"]
+        P["게시글<br/>제목 · 태그 · 본문 · 댓글"] --> D["한 문서로 합치기"]
+        D --> C["160토큰 chunk<br/>앞 chunk와 28토큰 겹침"]
+        C --> E1["embedding<br/>문서 형식 prefix"]
+        E1 --> T[("chunks 테이블<br/>pgvector 768차원")]
+    end
+    subgraph SRCH["2. 검색 · retriever.py"]
+        Q["사용자 질문"] --> E2["embedding<br/>질문 형식 prefix"]
+        E2 --> K["cosine 유사도로<br/>가까운 chunk 10개"]
+        K --> G["글 단위로 묶어 글 5개<br/>글 유사도 = 가장 가까운 chunk"]
+    end
+    subgraph GEN["3. 답변 생성 · rag.py"]
+        J{"1등 유사도<br/>0.60 이상?"}
+        L["상위 chunk 5개를 context로<br/>LLM 구조화 출력"]
+        J2{"LLM이 근거 부족으로<br/>판단했나?"}
+        N1["근거 부족 고정 문구<br/>LLM을 부르지 않음"]
+        N2["근거 부족 고정 문구<br/>출처 비움"]
+        A["답변 + 출처<br/>context에 있던 글만"]
+    end
+    T -. 비교 대상 .-> K
+    G --> J
+    J -- 아니오 --> N1
+    J -- 예 --> L
+    L --> J2
+    J2 -- 예 --> N2
+    J2 -- 아니오 --> A
 ```
 
 여기서 **문서**는 검색 대상으로 저장해 두는 글(게시글을 자른 chunk)이고, **질문**(query)은 사용자가 검색할 때 입력하는 글이다. 질문은 짧은 의문문이고 문서는 답이 들어 있는 긴 설명이라 생김새가 다르다. 이 차이를 embedding에서 어떻게 다루는지가 아래 "작업 지시" 항목이다.
