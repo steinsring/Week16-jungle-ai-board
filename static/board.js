@@ -149,6 +149,7 @@ export function positionEditor() {
     generation++;
     pending = false;
     position = played = null;
+    area.removeAttribute("inert");
     area.replaceChildren();
     error.textContent = "";
   }
@@ -208,9 +209,12 @@ export function positionEditor() {
     clear();
     if (input.value.trim()) timer = setTimeout(preview, 300);
   };
-  $("#validate").onclick = () => {
-    clear();
-    preview();
+  $("#validate").onclick = async () => {
+    if (!position && !pending) {
+      clear();
+      await preview();
+    }
+    if (position) area.scrollIntoView({ block: "nearest" });
   };
   $("#example").onclick = () => {
     input.value = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
