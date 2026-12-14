@@ -782,3 +782,32 @@ def test_draft_check_keeps_new_tags_only_when_no_board_tag_fits(recommended, tag
     check.recommended_tags = recommended
     data = agent.clean_draft_check(check, {}, ["OS", "Docker"])
     assert (data["recommended_tags"], data["new_tags"]) == (tags, new_tags)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("학생15님은 rebase가 낫다고 했고 학생 09는 반대했습니다.", "student15님은 rebase가 낫다고 했고 student09는 반대했습니다."),
+        ("학생9와 학생150", "student09와 학생150"),  # 결과에 없는 사람(150)은 그대로
+        ("student15는 그대로", "student15는 그대로"),
+    ],
+)
+def test_translated_names_are_restored(text, expected):
+    assert agent.restore_names(text, {"student15", "student09", "tester"}) == expected
+
+
+def test_bracketed_korean_post_mention_is_linked():
+    assert agent.link_post_mentions("[글 #32] 게시글은 토론입니다. [게시글 7]도", {32: "rebase"}) == "[#32] 게시글은 토론입니다. 도"
+
+
+def test_draft_check_restores_names_in_related_post_reasons():
+    check = draft_check("[#5]과 유사도 0.9로 같은 질문이다", "[#5]의 댓글에 이미 답이 있다", 5)
+    check.related_posts[0].reason = "학생04가 답했다"
+    check.answer = "학생04의 댓글을 보세요"
+    data = agent.clean_draft_check(check, {5: "글"}, [], {"student04"})
+    assert data["related_posts"][0]["reason"] == "student04가 답했다" and data["answer"] == "student04의 댓글을 보세요"
+
+
+def test_seen_authors_collects_post_and_comment_authors():
+    calls_ = [{"status": "ok", "output": {"author": "student07", "comments": [{"author": "student15"}]}}, {"status": "error", "output": None}]
+    assert agent.seen_authors(calls_) == {"student07", "student15"}

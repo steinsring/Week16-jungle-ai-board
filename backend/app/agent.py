@@ -500,7 +500,7 @@ def build_graph(
         try:
             if request_type == "duplicate_check":
                 check = await _draft_check_with_retry(final_chat, messages)
-                draft_check = clean_draft_check(check, seen_posts(calls), board_tag_names())
+                draft_check = clean_draft_check(check, seen_posts(calls), board_tag_names(), seen_authors(calls))
                 answer = draft_check["answer"]
             elif request_type == "writing_help" and (built := writing_help_answer(calls)):
                 answer = built  # 생성 tool 결과를 LLM이 옮기며 내용을 더하지 않게 코드가 만든다
@@ -510,7 +510,7 @@ def build_graph(
                 except TruncatedAnswer as e:  # 다시 불러도 잘렸으면 잘린 답이라도 보여 주고 알린다
                     text = e.text
                     notes.append(TRUNCATED_NOTE)
-                answer = link_post_mentions(text, seen_posts(calls))
+                answer = restore_names(link_post_mentions(text, seen_posts(calls)), seen_authors(calls))
             status = "completed"
         except Exception as e:
             logger.exception("최종 답변 생성 실패")
@@ -639,6 +639,7 @@ def seen_posts(calls: list[dict[str, Any]]) -> dict[int, str]:
 
 POST_MENTION = re.compile(
     r"\[#\s*(?:글|post)?\s*(?:ID|번호)?\]?\s*(\d+)\]?"  # [#글 41], [#글ID] 32, [#post 7], [#글번호 5]
+    r"|\[\s*(?:게시글|글|post)\s*#?\s*(\d+)\s*\]"  # [글 #32], [게시글 32]
     r"|\b(?:post_id|post|게시글|글)\s*#?(\d+)(?:번)?(?![\d\]])"  # post 23, 글 5번, 게시글 #23
 )
 
@@ -653,7 +654,7 @@ def link_post_mentions(text: str, seen: dict[int, str]) -> str:
     gone = "\x00"  # 지운 인용 자리 표시
 
     def fix(m: re.Match) -> str:
-        post_id = int(m.group(1) or m.group(2))
+        post_id = int(next(g for g in m.groups() if g))
         if post_id in seen:
             return f"[#{post_id}]"
         return gone if m.group(0).startswith("[") else m.group(0)
@@ -667,20 +668,54 @@ def link_post_mentions(text: str, seen: dict[int, str]) -> str:
     return text
 
 
+def seen_authors(calls: list[dict[str, Any]]) -> set[str]:
+    """tool 결과에 나온 글쓴이와 댓글 단 사람 이름."""
+    names: set[str] = set()
+
+    def visit(value: Any) -> None:
+        if isinstance(value, dict):
+            if isinstance(value.get("author"), str):
+                names.add(value["author"])
+            for v in value.values():
+                visit(v)
+        elif isinstance(value, list):
+            for v in value:
+                visit(v)
+
+    for c in calls:
+        if c["status"] == "ok":
+            visit(c["output"])
+    return names
+
+
+def restore_names(text: str, authors: set[str]) -> str:
+    """LLM이 "student15"를 "학생15", "학생 15"로 옮겨 쓰면 tool 결과에 나온 이름으로 되돌린다."""
+    for name in authors:
+        if m := re.fullmatch(r"student0*(\d+)", name):
+            text = re.sub(rf"학생\s?0*{m.group(1)}(?!\d)", name, text)
+    return text
+
+
 def board_tag_names() -> list[str]:
     with SessionLocal() as db:
         return list(db.scalars(select(Tag.name)))
 
 
-def clean_draft_check(check: DraftCheck, seen: dict[int, str], board_tags: list[str]) -> dict[str, Any]:
+def clean_draft_check(
+    check: DraftCheck, seen: dict[int, str], board_tags: list[str], authors: set[str] = frozenset()
+) -> dict[str, Any]:
     """tool 결과에 없는 글은 버리고 제목은 실제 제목으로 바꾼다. 댓글 대상 글이 있으면 댓글, 없으면 새 글을 제안한다.
 
     추천 태그에 게시판 태그가 하나라도 있으면 그것만 남기고, 하나도 없을 때만 새 태그를 남겨 new_tags로 표시한다.
     """
     data = check.model_dump()
     for key in ("answer", "duplicate_reason", "suggestion_reason"):
-        data[key] = link_post_mentions(data[key], seen)
-    data["related_posts"] = [{**p, "title": seen[p["post_id"]]} for p in data["related_posts"] if p["post_id"] in seen]
+        data[key] = restore_names(link_post_mentions(data[key], seen), authors)
+    data["related_posts"] = [
+        {**p, "title": seen[p["post_id"]], "reason": restore_names(p["reason"], authors)}
+        for p in data["related_posts"]
+        if p["post_id"] in seen
+    ]
     if data["comment_post_id"] not in seen:  # 지어낸 글 번호
         data["comment_post_id"] = None
     data["suggestion"] = "comment" if data["comment_post_id"] is not None else "new_post"
