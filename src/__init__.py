@@ -1,5 +1,6 @@
 """Flask application factory for WhyBlunder."""
 
+import os
 from pathlib import Path
 
 from flask import Flask, request
@@ -19,9 +20,15 @@ def create_app(config=None):
     app.config.from_mapping(
         DATABASE=Path(app.instance_path) / "whyblunder.sqlite3",
         ENABLE_AI=True,
+        MAX_CONTENT_LENGTH=1024 * 1024,
+        GEMINI_API_KEY=os.getenv("GEMINI_API_KEY", ""),
+        LLM_MODEL=os.getenv("LLM_MODEL") or "gemini-3.5-flash-lite",
+        OFFLINE=os.getenv("WHYBLUNDER_OFFLINE", "").lower() in {"1", "yes", "true"},
     )
     if config is not None:
         app.config.update(config)
+    if not app.config["GEMINI_API_KEY"]:
+        app.config["OFFLINE"] = True
     db.init_app(app)
 
     from src.posts import bp
@@ -30,6 +37,9 @@ def create_app(config=None):
     if app.config["ENABLE_AI"]:
         from src.ai import bp as ai_bp
 
+        from src.rag import index_post
+
+        app.config.setdefault("INDEX_POST", index_post)
         app.register_blueprint(ai_bp)
 
     @app.errorhandler(AppError)

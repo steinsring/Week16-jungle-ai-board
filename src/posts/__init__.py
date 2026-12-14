@@ -3,6 +3,7 @@
 from flask import Blueprint, request
 
 from src.errors import AppError
+from src.http_api import success, fields
 
 from .queries import get_post, list_posts, search_posts
 from .writes import create_comment, create_post
@@ -10,10 +11,6 @@ from .writes import create_comment, create_post
 __all__ = ["bp", "get_post", "search_posts", "create_post", "create_comment"]
 
 bp = Blueprint("posts", __name__, url_prefix="/api")
-
-
-def _success(data):
-    return {"success": True, "data": data, "error": None}
 
 
 def _positive_int(field, default, maximum):
@@ -34,7 +31,7 @@ def index():
         raise AppError(
             "INVALID_ARGUMENT", "미답변 필터 값을 확인해 주세요.", field="unanswered"
         )
-    return _success(
+    return success(
         list_posts(
             request.args.get("keyword", "").strip(),
             request.args.get("tag", "").strip(),
@@ -47,31 +44,16 @@ def index():
 
 @bp.get("/post/<int:post_id>")
 def detail(post_id):
-    return _success(get_post(post_id))
-
-
-def _fields(required, optional=()):
-    data = request.get_json()
-    if not isinstance(data, dict):
-        raise AppError("INVALID_ARGUMENT", "JSON 객체를 보내 주세요.")
-    for field in required:
-        if field not in data:
-            raise AppError(
-                "INVALID_ARGUMENT", "필수 항목을 입력해 주세요.", field=field
-            )
-    for field in data:
-        if field not in required and field not in optional:
-            raise AppError("INVALID_ARGUMENT", "지원하지 않는 항목입니다.", field=field)
-    return data
+    return success(get_post(post_id))
 
 
 @bp.post("/posts")
 def publish():
-    fields = _fields(("author", "title", "body"), ("tags", "fen", "played_move_uci"))
-    return _success({"id": create_post(**fields)}), 201
+    data = fields(("author", "title", "body"), ("tags", "fen", "played_move_uci"))
+    return success({"id": create_post(**data)}), 201
 
 
 @bp.post("/posts/<int:post_id>/comments")
 def comment(post_id):
-    fields = _fields(("author", "body"))
-    return _success(create_comment(post_id, **fields)), 201
+    data = fields(("author", "body"))
+    return success(create_comment(post_id, **data)), 201
