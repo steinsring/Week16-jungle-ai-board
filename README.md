@@ -21,7 +21,7 @@
 ./dev.sh
 ```
 
-DB 실행, `.env` 생성, 의존성 설치, seed 적재(DB가 비어 있을 때만), 백엔드와 프론트엔드 실행까지 한 번에 합니다. 실행되면 http://localhost:5173 으로 접속합니다. Ctrl+C를 누르면 두 서버가 함께 꺼지고, DB 컨테이너는 남습니다(`docker compose down`으로 끕니다). 처음 실행하면 `backend/.env`가 만들어지니 API 키를 채워 주세요.
+DB 실행, `.env` 생성, 의존성 설치, seed 적재(DB가 비어 있을 때만), RAG 색인(색인이 비어 있을 때만), 백엔드와 프론트엔드 실행까지 한 번에 합니다. 실행되면 http://localhost:5173 으로 접속합니다. Ctrl+C를 누르면 두 서버가 함께 꺼지고, DB 컨테이너는 남습니다(`docker compose down`으로 끕니다). 처음 실행하면 `backend/.env`가 만들어지니 API 키를 채워 주세요.
 
 <details>
 <summary>하나씩 따로 실행하기</summary>
@@ -35,6 +35,7 @@ cd backend
 cp .env.example .env          # API 키 입력
 uv sync
 uv run python -m app.seed     # 게시글 43개 적재 (--reset: 전부 지우고 다시)
+uv run python -m app.index    # 게시글을 chunk로 잘라 embedding해 저장 (embedding API 키 필요)
 uv run uvicorn app.main:app --reload
 
 # 3. 프론트엔드 (localhost:5173, /api는 백엔드로 프록시)
@@ -44,6 +45,8 @@ npm run dev
 ```
 
 </details>
+
+글이나 댓글을 저장하면 그 글은 자동으로 다시 색인됩니다. embedding 모델을 바꿨거나 색인이 빠졌으면 `cd backend && uv run python -m app.index`로 전부 다시 만듭니다.
 
 LLM 연결 확인: `cd backend && uv run python -m app.check_llm`
 

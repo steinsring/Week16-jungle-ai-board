@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 개발 환경을 한 번에 실행한다: DB → 의존성 → seed → 백엔드 + 프론트엔드.
+# 개발 환경을 한 번에 실행한다: DB → 의존성 → seed → RAG 색인 → 백엔드 + 프론트엔드.
 # Ctrl+C를 누르면 모두 함께 종료된다. DB 컨테이너는 계속 남는다(끄려면 docker compose down).
 set -euo pipefail
 
@@ -22,6 +22,10 @@ step "의존성 확인"
 
 step "seed 확인"
 (cd backend && uv run python -m app.seed)
+
+step "RAG 색인 확인 (비어 있을 때만 embedding API로 만든다)"
+(cd backend && uv run python -m app.index --if-empty) ||
+  printf '\033[33m! 색인을 만들지 못했습니다. AI 도우미가 "근거 부족"만 답합니다. API 키를 확인한 뒤 cd backend && uv run python -m app.index\033[0m\n'
 
 step "서버 시작 — 웹: http://localhost:5173  API 문서: http://localhost:8000/docs"
 
