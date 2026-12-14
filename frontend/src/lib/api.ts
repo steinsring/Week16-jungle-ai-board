@@ -36,6 +36,21 @@ export type CommentInput = {
   body: string
 }
 
+export type RagSource = {
+  post_id: number
+  title: string
+}
+
+export type RagAnswer = {
+  answer: string
+  /** 근거 부족이면 true. 이때 sources는 비어 있다 */
+  insufficient: boolean
+  /** 답에 실제로 쓴 글 */
+  sources: RagSource[]
+  /** 검색된 글 전체. similarity는 가장 가까운 chunk의 cosine 유사도 */
+  retrieved: (RagSource & { similarity: number })[]
+}
+
 export class ApiError extends Error {
   readonly status: number
 
@@ -80,5 +95,10 @@ export const api = {
     request<Comment>(`/api/posts/${postId}/comments`, {
       method: "POST",
       body: JSON.stringify(input),
+    }),
+  askRag: (question: string) =>
+    request<RagAnswer>("/api/rag/ask", {
+      method: "POST",
+      body: JSON.stringify({ question }),
     }),
 }
