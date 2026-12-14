@@ -1,0 +1,364 @@
+"""게시판 기능을 MCP tool로 내놓는 서버.
+
+실행(stdio): uv run python -m app.mcp_server
+Agent와 테스트는 같은 서버에 in-memory로 붙는다: `async with mcp.Client(server) as client`.
+
+tool은 DB 조회와 벡터 검색만 하고 LLM은 부르지 않는다. 요약이나 제목 개선은 Agent의 LLM이 한다.
+- 입력 검증: 인자의 타입과 Field 제약이 tool의 JSON schema가 되고, SDK가 함수를 부르기 전에 검사한다.
+- 오류 응답: ToolError("[코드] 이유")를 올리면 결과가 isError=true로 나간다. 코드는 아래 ERROR_* 상수다.
+- 호출 로그: middleware가 모든 tools/call을 tool_calls 테이블에 남긴다. 검증에 실패한 호출도 남는다.
+"""
+
+import logging
+import re
+import time
+from datetime import date, datetime, time as dtime, timedelta
+from typing import Annotated, Any, Literal
+from zoneinfo import ZoneInfo
+
+import anyio
+from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from pydantic import BaseModel, Field, StringConstraints
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import selectinload
+
+from app import posts as post_service
+from app.db import SessionLocal
+from app.embedding import DailyQuotaExceeded, embed_documents
+from app.models import Comment, Post, Tag, ToolCall
+from app.retriever import RetrievedPost, retrieve_by_vector
+from app.schemas import PostDetail
+
+logger = logging.getLogger(__name__)
+
+KST = ZoneInfo("Asia/Seoul")  # 기간 검색의 날짜는 한국 시간 기준 하루다
+
+RUN_ID_META_KEY = "board/run_id"  # Agent가 tools/call의 _meta에 실행 ID를 실어 보내면 로그에 묶는다
+
+ERROR_NOT_FOUND = "not_found"
+ERROR_INVALID_INPUT = "invalid_input"
+ERROR_EMBEDDING_QUOTA = "embedding_quota"
+ERROR_EMBEDDING_UNAVAILABLE = "embedding_unavailable"
+
+# detect_duplicate의 판정 기준. 초안과 가장 비슷한 글의 cosine 유사도로 나눈다.
+# experiments/duplicate 실험(초안 22개): 같은 질문 0.872~0.937, 주제만 같음 0.740~0.835, 무관 0.632~0.716.
+# 두 기준은 묶음 사이 간격의 가운데다. 간격이 0.02~0.04로 좁아서, level은 참고용이고 판단은 Agent가 글 목록을 보고 한다.
+DUPLICATE_HIGH = 0.85
+DUPLICATE_POSSIBLE = 0.73
+
+# suggest_tags: 이 유사도 이상인 비슷한 글(= 주제가 같은 글)의 태그만 후보로 삼는다.
+TAG_SOURCE_MIN_SIMILARITY = DUPLICATE_POSSIBLE
+TAG_MENTION_BONUS = 1.0  # 초안에 태그 이름이 그대로 나오면 더하는 점수
+
+Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+Body = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20000)]
+Keyword = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+TagName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
+
+
+def tool_error(code: str, message: str) -> ToolError:
+    return ToolError(f"[{code}] {message}")
+
+
+# ---------- 결과 형식 ----------
+
+
+class PostHit(BaseModel):
+    id: int
+    title: str
+    author: str
+    tags: list[str]
+    created_at: datetime
+    comment_count: int
+    snippet: str = Field(description="본문에서 키워드 주변(키워드가 없으면 앞부분)")
+
+
+class SearchResult(BaseModel):
+    total: int = Field(description="조건에 맞는 글 수. posts는 그중 최신순 limit개다")
+    posts: list[PostHit]
+
+
+class SimilarPost(BaseModel):
+    post_id: int
+    title: str
+    similarity: float = Field(description="초안과 가장 비슷한 부분의 cosine 유사도(1에 가까울수록 비슷함)")
+    matched_text: str = Field(description="초안과 가장 비슷한 chunk의 앞부분")
+
+
+class DuplicateReport(BaseModel):
+    level: Literal["high", "possible", "low"] = Field(
+        description="high: 같은 질문이 이미 있을 가능성이 크다. possible: 관련 글이 있다. low: 비슷한 글이 없다"
+    )
+    top_similarity: float | None
+    criteria: str
+    similar_posts: list[SimilarPost]
+
+
+class TagSuggestion(BaseModel):
+    name: str
+    score: float
+    mentioned: bool = Field(description="초안에 태그 이름이 그대로 나왔는지")
+    from_posts: list[int] = Field(description="이 태그가 달린 비슷한 글 ID")
+
+
+class TagSuggestions(BaseModel):
+    tags: list[TagSuggestion]
+
+
+# ---------- 서버와 호출 로그 ----------
+
+
+def _save_tool_call(**fields: Any) -> None:
+    try:
+        with SessionLocal() as db:
+            db.add(ToolCall(**fields))
+            db.commit()
+    except Exception:  # 로그 저장이 실패해도 tool 결과는 돌려준다
+        logger.exception("tool 호출 로그 저장 실패: %s", fields.get("tool_name"))
+
+
+def _error_text(result: dict[str, Any]) -> str:
+    return "\n".join(c.get("text", "") for c in result.get("content", []) if c.get("type") == "text")
+
+
+async def log_tool_calls(ctx, call_next):
+    """모든 tools/call을 tool_calls 테이블에 남긴다. SDK의 입력 검증보다 바깥에서 돌아 검증 실패도 남는다."""
+    if ctx.method != "tools/call":
+        return await call_next(ctx)
+
+    params = ctx.params or {}
+    started = time.perf_counter()
+    result: Any = None
+    error: str | None = None
+    try:
+        result = await call_next(ctx)
+        return result
+    except Exception as e:  # JSON-RPC 오류로 나가는 경우. 기록하고 그대로 올린다
+        error = f"{type(e).__name__}: {e}"
+        raise
+    finally:
+        output = None
+        if isinstance(result, dict):
+            if result.get("isError"):
+                error = _error_text(result)
+            else:
+                output = result.get("structuredContent")
+        meta = params.get("_meta") or {}
+        await anyio.to_thread.run_sync(
+            lambda: _save_tool_call(
+                run_id=meta.get(RUN_ID_META_KEY),
+                tool_name=str(params.get("name", "?"))[:50],
+                input=params.get("arguments") or {},
+                output=output,
+                error=error,
+                duration_ms=round((time.perf_counter() - started) * 1000),
+            )
+        )
+        logger.info("tool %s %s", params.get("name"), "실패: " + error if error else "성공")
+
+
+mcp = MCPServer(
+    "jungle-board",
+    instructions="정글 학습 게시판의 글을 검색하고 읽고, 새 글 초안의 중복 여부와 태그를 확인하는 tool입니다.",
+    middleware=[log_tool_calls],
+)
+
+
+# ---------- tool ----------
+
+
+@mcp.tool()
+def get_post(post_id: Annotated[int, Field(ge=1, description="게시글 ID")]) -> PostDetail:
+    """게시글 하나의 제목, 본문, 태그, 작성자, 작성일과 댓글 전체를 돌려준다."""
+    with SessionLocal() as db:
+        post = post_service.get_post(db, post_id)
+        if post is None:
+            raise tool_error(ERROR_NOT_FOUND, f"게시글 {post_id}이(가) 없습니다.")
+        return post_service.to_detail(post)
+
+
+@mcp.tool()
+def search_posts(
+    keyword: Annotated[
+        Keyword | None, Field(description="제목, 본문, 태그에 들어 있는 글자(부분 일치, 대소문자 무시)")
+    ] = None,
+    tag: Annotated[
+        TagName | None, Field(description="이 태그가 달린 글만(정확히 일치, 대소문자 무시). 예: pintos, 네트워크")
+    ] = None,
+    since: Annotated[date | None, Field(description="이 날짜(한국 시간) 이후에 쓴 글만. YYYY-MM-DD")] = None,
+    until: Annotated[date | None, Field(description="이 날짜(한국 시간)까지 쓴 글만. YYYY-MM-DD")] = None,
+    limit: Annotated[int, Field(ge=1, le=20, description="돌려줄 글 수")] = 10,
+) -> SearchResult:
+    """키워드, 태그, 기간 조건으로 게시글을 찾아 최신순으로 돌려준다. 조건을 비우면 최신 글을 돌려준다.
+
+    의미가 비슷한 글을 찾을 때는 detect_duplicate를 쓴다. 이 tool은 글자가 그대로 들어 있는 글만 찾는다.
+    """
+    if since and until and since > until:
+        raise tool_error(ERROR_INVALID_INPUT, f"since({since})가 until({until})보다 늦습니다.")
+
+    conditions = []
+    if keyword:
+        pattern = "%" + re.sub(r"([\\%_])", r"\\\1", keyword) + "%"
+        conditions.append(
+            or_(
+                Post.title.ilike(pattern, escape="\\"),
+                Post.body.ilike(pattern, escape="\\"),
+                Post.tags.any(Tag.name.ilike(pattern, escape="\\")),
+            )
+        )
+    if tag:
+        conditions.append(Post.tags.any(func.lower(Tag.name) == tag.lstrip("#").lower()))
+    if since:
+        conditions.append(Post.created_at >= datetime.combine(since, dtime.min, KST))
+    if until:
+        conditions.append(Post.created_at < datetime.combine(until + timedelta(days=1), dtime.min, KST))
+
+    comment_count = select(func.count(Comment.id)).where(Comment.post_id == Post.id).scalar_subquery()
+    with SessionLocal() as db:
+        total = db.scalar(select(func.count(Post.id)).where(*conditions))
+        rows = db.execute(
+            select(Post, comment_count)
+            .where(*conditions)
+            .options(selectinload(Post.tags))
+            .order_by(Post.created_at.desc(), Post.id.desc())
+            .limit(limit)
+        )
+        hits = [
+            PostHit(
+                id=post.id,
+                title=post.title,
+                author=post.author,
+                tags=[t.name for t in post.tags],
+                created_at=post.created_at,
+                comment_count=count,
+                snippet=_snippet(post.body, keyword),
+            )
+            for post, count in rows
+        ]
+    return SearchResult(total=total, posts=hits)
+
+
+@mcp.tool()
+def detect_duplicate(
+    title: Annotated[Title, Field(description="새 글 초안의 제목")],
+    body: Annotated[Body, Field(description="새 글 초안의 본문")],
+    limit: Annotated[int, Field(ge=1, le=10, description="돌려줄 비슷한 글 수")] = 5,
+) -> DuplicateReport:
+    """새 글 초안과 의미가 비슷한 기존 게시글을 찾고 중복 가능성을 판정한다.
+
+    초안을 embedding해 게시글 chunk와 cosine 유사도로 비교한다. 가장 비슷한 글의 유사도로 level을 정한다.
+    """
+    with SessionLocal() as db:
+        similar = retrieve_by_vector(db, _embed_draft(title, body), k_posts=limit)
+    top = similar[0].similarity if similar else None
+    if top is not None and top >= DUPLICATE_HIGH:
+        level = "high"
+    elif top is not None and top >= DUPLICATE_POSSIBLE:
+        level = "possible"
+    else:
+        level = "low"
+    return DuplicateReport(
+        level=level,
+        top_similarity=None if top is None else round(top, 3),
+        criteria=f"가장 비슷한 글의 유사도가 {DUPLICATE_HIGH} 이상이면 high, {DUPLICATE_POSSIBLE} 이상이면 possible, 그 아래는 low",
+        similar_posts=[_similar_post(p) for p in similar],
+    )
+
+
+@mcp.tool()
+def suggest_tags(
+    title: Annotated[Title, Field(description="새 글 초안의 제목")],
+    body: Annotated[Body, Field(description="새 글 초안의 본문")],
+    limit: Annotated[int, Field(ge=1, le=10, description="추천할 태그 수")] = 5,
+) -> TagSuggestions:
+    """새 글 초안에 붙일 태그를 게시판에 이미 있는 태그 중에서 추천한다.
+
+    점수는 초안과 주제가 같은 글(유사도 0.73 이상)에 달린 태그의 유사도 합에, 초안에 태그 이름이 그대로 나오면 1을 더한 값이다.
+    """
+    text = f"{title}\n{body}"
+    with SessionLocal() as db:
+        similar = retrieve_by_vector(db, _embed_draft(title, body))
+        post_tags = {
+            p.id: [t.name for t in p.tags]
+            for p in db.scalars(select(Post).where(Post.id.in_([s.post_id for s in similar])).options(selectinload(Post.tags)))
+        }
+        all_tags = db.scalars(select(Tag.name)).all()
+
+    scores: dict[str, float] = {}
+    sources: dict[str, list[int]] = {}
+    for s in similar:
+        if s.similarity < TAG_SOURCE_MIN_SIMILARITY:
+            continue
+        for name in post_tags.get(s.post_id, []):
+            scores[name] = scores.get(name, 0.0) + s.similarity
+            sources.setdefault(name, []).append(s.post_id)
+    mentioned = {name for name in all_tags if _mentions(text, name)}
+    for name in mentioned:
+        scores[name] = scores.get(name, 0.0) + TAG_MENTION_BONUS
+
+    ranked = sorted(scores.items(), key=lambda kv: (-kv[1], kv[0]))[:limit]
+    return TagSuggestions(
+        tags=[
+            TagSuggestion(name=name, score=round(score, 3), mentioned=name in mentioned, from_posts=sources.get(name, []))
+            for name, score in ranked
+        ]
+    )
+
+
+# ---------- 도우미 ----------
+
+
+def draft_document(title: str, body: str) -> str:
+    """초안을 게시글 chunk와 같은 모양으로 만든다(app.chunking.post_document의 앞부분과 같다).
+
+    embedding은 질문 형식이 아니라 문서 형식으로 한다. 실험에서 세 묶음(같은 질문, 주제만 같음, 무관)이
+    겹치지 않고 갈린 형식은 문서 형식뿐이었다.
+    """
+    return f"제목: {title}\n\n{body}"
+
+
+def _embed_draft(title: str, body: str) -> list[float]:
+    try:
+        return embed_documents([draft_document(title, body)])[0]
+    except DailyQuotaExceeded:
+        raise tool_error(ERROR_EMBEDDING_QUOTA, "오늘 embedding API 한도를 다 써서 비슷한 글을 찾을 수 없습니다.") from None
+    except Exception as e:
+        logger.exception("초안 embedding 실패")
+        raise tool_error(ERROR_EMBEDDING_UNAVAILABLE, f"embedding API 호출에 실패했습니다({type(e).__name__}).") from None
+
+
+def _similar_post(post: RetrievedPost) -> SimilarPost:
+    best = post.chunks[0].text  # 유사도가 가장 높은 chunk
+    return SimilarPost(
+        post_id=post.post_id,
+        title=post.title,
+        similarity=round(post.similarity, 3),
+        matched_text=best[:200] + ("…" if len(best) > 200 else ""),
+    )
+
+
+def _snippet(body: str, keyword: str | None, width: int = 40) -> str:
+    flat = " ".join(body.split())
+    at = flat.lower().find(keyword.lower()) if keyword else -1
+    if at < 0:
+        return flat[: width * 2] + ("…" if len(flat) > width * 2 else "")
+    start, end = max(0, at - width), min(len(flat), at + len(keyword) + width)
+    return ("…" if start else "") + flat[start:end] + ("…" if end < len(flat) else "")
+
+
+def _mentions(text: str, tag: str) -> bool:
+    """초안에 태그 이름이 나오는지. 영문 태그는 다른 영단어의 일부(TCP 안의 C)를 세지 않는다.
+    한글이 섞인 태그는 띄어쓰기를 무시한다("문맥 교환"도 태그 "문맥교환"으로 센다)."""
+    if re.fullmatch(r"[A-Za-z0-9+#.\- ]+", tag):
+        return re.search(rf"(?<![A-Za-z0-9]){re.escape(tag)}(?![A-Za-z0-9+#])", text, re.IGNORECASE) is not None
+    return "".join(tag.split()).lower() in "".join(text.split()).lower()
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")  # stderr로 나간다
+    mcp.run("stdio")
+
+
+if __name__ == "__main__":
+    main()

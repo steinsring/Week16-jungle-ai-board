@@ -4,6 +4,7 @@ gemini-embedding-2는 task_type 인자 대신 입력 앞에 작업 지시를 붙
 검색이 잘 되므로, 형식은 이 파일에서만 만든다(색인은 document_input, 검색은 query_input).
 """
 
+import sys
 import time
 
 from langchain_core.embeddings import Embeddings
@@ -55,5 +56,6 @@ def _with_retry(call):
                 raise
             if attempt == MAX_RETRIES:
                 raise
-            print(f"embedding 분당 한도에 걸려 {RATE_LIMIT_WAIT_SECONDS}초 뒤 다시 시도합니다 ({attempt + 1}/{MAX_RETRIES})")
+            # stdout은 MCP stdio 서버의 통신 통로라 안내는 stderr로 쓴다
+            print(f"embedding 분당 한도에 걸려 {RATE_LIMIT_WAIT_SECONDS}초 뒤 다시 시도합니다 ({attempt + 1}/{MAX_RETRIES})", file=sys.stderr)
             time.sleep(RATE_LIMIT_WAIT_SECONDS)

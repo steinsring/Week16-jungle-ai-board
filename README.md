@@ -2,7 +2,7 @@
 
 정글 학습 게시판에 RAG, MCP, Agent를 붙여, 게시글 데이터가 AI 검색, 도구 호출, 에이전트 판단에 어떻게 쓰이는지 직접 구현해 보는 프로젝트입니다.
 
-> 진행 중입니다. 지금은 게시판 기본 기능까지 동작합니다. 설계 결정은 [docs/decisions.md](docs/decisions.md)에 있습니다.
+> 진행 중입니다. 게시판, RAG 질의응답, MCP tool까지 동작합니다. Agent와 "AI로 점검"은 구현 중입니다. 설계 결정은 [docs/decisions.md](docs/decisions.md)에 있습니다.
 
 ## 사용 기술
 
@@ -49,6 +49,8 @@ npm run dev
 글이나 댓글을 저장하면 그 글은 자동으로 다시 색인됩니다. embedding 모델을 바꿨거나 색인이 빠졌으면 `cd backend && uv run python -m app.index`로 전부 다시 만듭니다.
 
 LLM 연결 확인: `cd backend && uv run python -m app.check_llm`
+
+MCP tool 확인: `cd backend && uv run python -m app.mcp_demo` (MCP 서버를 stdio로 띄워 tool 4개와 오류 응답을 차례로 부릅니다)
 
 API 테스트: `cd backend && uv run pytest` (Docker의 `board_test` DB를 씁니다)
 
@@ -117,7 +119,28 @@ Seed 데이터(`backend/seed/posts.json`)는 2026년 11월 9일부터 12월 10�
 
 ## MCP tool 목록
 
-작성 예정
+공식 Python SDK(`mcp`)로 만든 MCP 서버입니다(`backend/app/mcp_server.py`). tool은 DB 조회와 벡터 검색만 하고 LLM은 부르지 않습니다. 요약이나 제목 개선은 Agent가 tool 결과를 보고 합니다.
+
+| tool | 입력 | 결과 |
+| --- | --- | --- |
+| `search_posts` | `keyword`, `tag`, `since`, `until`(YYYY-MM-DD, 한국 시간), `limit`(1~20) | 조건에 맞는 글 수와 최신순 글 목록(제목, 태그, 댓글 수, 키워드 주변 snippet). 키워드는 제목·본문·태그 부분 일치 |
+| `get_post` | `post_id`(1 이상) | 글의 제목, 본문, 태그, 작성자, 작성일, 댓글 전체 |
+| `detect_duplicate` | 초안 `title`, `body`, `limit`(1~10) | 중복 가능성 `high`/`possible`/`low`, 1등 유사도, 비슷한 글 목록(유사도, 가장 비슷한 부분) |
+| `suggest_tags` | 초안 `title`, `body`, `limit`(1~10) | 게시판에 있는 태그 중 추천 태그와 점수, 근거(초안에 나왔는지, 어느 비슷한 글에 달렸는지) |
+
+- **입력 검증:** 인자의 타입과 범위가 tool의 JSON schema가 되고, SDK가 함수를 부르기 전에 검사합니다.
+- **오류 응답:** MCP 표준 `isError` 결과로 `[코드] 이유`를 돌려줍니다. 코드는 `not_found`, `invalid_input`, `embedding_quota`, `embedding_unavailable`입니다. 예: `[not_found] 게시글 9999이(가) 없습니다.`
+- **호출 로그:** 모든 호출(검증 실패 포함)을 `tool_calls` 테이블에 입력, 출력, 오류, 걸린 시간과 함께 남깁니다. Agent가 부르면 `run_id`로 실행 기록과 묶입니다.
+- **중복 판정 기준:** 1등 유사도 0.85 이상이면 high, 0.73 이상이면 possible입니다. 초안 22개로 잰 실험(`backend/experiments/duplicate/results.md`)에서 같은 질문은 0.872 이상, 주제만 같은 글은 0.740~0.835, 무관한 글은 0.716 이하였습니다.
+
+외부 MCP 클라이언트에 연결하기 (저장소 루트에서):
+
+```bash
+# Claude Code
+claude mcp add jungle-board -- uv --directory "$PWD/backend" run python -m app.mcp_server
+# MCP Inspector (브라우저에서 tool을 직접 호출)
+npx @modelcontextprotocol/inspector uv --directory backend run python -m app.mcp_server
+```
 
 ## Agent 처리 흐름
 

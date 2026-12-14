@@ -1,0 +1,287 @@
+"""MCP 서버를 MCP 클라이언트로 부르는 테스트. in-memory 연결이라 요청과 응답이 실제 MCP 메시지로 오간다."""
+
+import math
+import re
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+import pytest
+from langchain_core.embeddings import Embeddings
+from mcp import Client
+from sqlalchemy import select
+
+from app import embedding
+from app.config import settings
+from app.db import SessionLocal
+from app.mcp_server import DUPLICATE_HIGH, DUPLICATE_POSSIBLE, RUN_ID_META_KEY, mcp
+from app.models import AgentRun, Chunk, Comment, Post, Tag, ToolCall
+
+pytestmark = pytest.mark.anyio
+KST = ZoneInfo("Asia/Seoul")
+DIM = settings.embedding_dimensions
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+@pytest.fixture
+async def mcp_client(client):  # client fixture가 테스트 DB를 비우고 테이블을 다시 만든다
+    async with Client(mcp) as c:
+        yield c
+
+
+def axis(i: int) -> list[float]:
+    v = [0.0] * DIM
+    v[i] = 1.0
+    return v
+
+
+class CosineEmbeddings(Embeddings):
+    """초안 본문의 'cos=0.9' 표시대로, 축 0(기준 글들의 벡터)과 그만큼 비슷한 벡터를 돌려준다."""
+
+    def embed_documents(self, texts):
+        vectors = []
+        for text in texts:
+            c = float(re.search(r"cos=([\d.]+)", text).group(1))
+            vectors.append([c, math.sqrt(1 - c * c)] + [0.0] * (DIM - 2))
+        return vectors
+
+    def embed_query(self, text):
+        return self.embed_documents([text])[0]
+
+
+@pytest.fixture
+def cosine_embeddings(monkeypatch):
+    monkeypatch.setattr(embedding, "get_embeddings", CosineEmbeddings)
+
+
+def add_post(title, body="본문", tags=(), created_at=None, comments=(), vector=None) -> int:
+    with SessionLocal() as db:
+        existing = {t.name: t for t in db.scalars(select(Tag))}
+        post = Post(title=title, body=body, author="tester", tags=[existing.get(n) or Tag(name=n) for n in tags])
+        if created_at:
+            post.created_at = created_at
+        post.comments = [Comment(author="c", body=b) for b in comments]
+        db.add(post)
+        db.flush()
+        if vector is not None:
+            db.add(Chunk(post_id=post.id, seq=0, text=f"제목: {title}\n\n{body}", embedding=vector))
+        db.commit()
+        return post.id
+
+
+def logs() -> list[ToolCall]:
+    with SessionLocal() as db:
+        return list(db.scalars(select(ToolCall).order_by(ToolCall.id)))
+
+
+def error_text(result) -> str:
+    assert result.is_error
+    return result.content[0].text
+
+
+# ---------- tool 목록과 schema ----------
+
+
+async def test_lists_four_tools_with_input_schemas(mcp_client):
+    tools = {t.name: t for t in (await mcp_client.list_tools()).tools}
+
+    assert set(tools) == {"get_post", "search_posts", "detect_duplicate", "suggest_tags"}
+    assert tools["get_post"].input_schema["properties"]["post_id"]["minimum"] == 1
+    assert tools["search_posts"].input_schema["properties"]["limit"]["maximum"] == 20
+    assert set(tools["detect_duplicate"].input_schema["required"]) == {"title", "body"}
+    assert all(t.description for t in tools.values())
+
+
+# ---------- get_post ----------
+
+
+async def test_get_post_returns_post_with_comments_and_logs_call(mcp_client):
+    post_id = add_post("문맥 교환 비용", "TLB가 비워집니다", tags=["OS"], comments=["캐시도 식어요"])
+
+    result = await mcp_client.call_tool("get_post", {"post_id": post_id})
+
+    assert not result.is_error
+    post = result.structured_content
+    assert (post["id"], post["title"], post["body"], post["tags"]) == (post_id, "문맥 교환 비용", "TLB가 비워집니다", ["OS"])
+    assert [c["body"] for c in post["comments"]] == ["캐시도 식어요"]
+    [log] = logs()
+    assert (log.tool_name, log.input, log.error, log.run_id) == ("get_post", {"post_id": post_id}, None, None)
+    assert log.output["title"] == "문맥 교환 비용"
+    assert log.duration_ms is not None
+
+
+async def test_missing_post_is_tool_error_with_code_and_logged(mcp_client):
+    result = await mcp_client.call_tool("get_post", {"post_id": 999})
+
+    assert "[not_found] 게시글 999" in error_text(result)
+    [log] = logs()
+    assert "[not_found]" in log.error and log.output is None
+
+
+@pytest.mark.parametrize("bad", [0, "abc"])
+async def test_invalid_input_is_rejected_before_tool_and_logged(mcp_client, bad):
+    result = await mcp_client.call_tool("get_post", {"post_id": bad})
+
+    assert "validation error" in error_text(result)
+    [log] = logs()
+    assert log.input == {"post_id": bad} and "validation error" in log.error
+
+
+async def test_unknown_tool_is_logged(mcp_client):
+    result = await mcp_client.call_tool("delete_everything", {})
+
+    assert result.is_error
+    assert logs()[0].tool_name == "delete_everything"
+
+
+async def test_agent_run_id_in_meta_is_saved_with_log(mcp_client):
+    with SessionLocal() as db:
+        run = AgentRun(request="중복 확인")
+        db.add(run)
+        db.commit()
+        run_id = run.id
+    post_id = add_post("글")
+
+    await mcp_client.call_tool("get_post", {"post_id": post_id}, meta={RUN_ID_META_KEY: run_id})
+
+    assert logs()[0].run_id == run_id
+
+
+# ---------- search_posts ----------
+
+
+def day(d: int, h: int = 12) -> datetime:
+    return datetime(2026, 12, d, h, tzinfo=KST)
+
+
+async def test_search_by_keyword_tag_and_period(mcp_client):
+    epoll = add_post("select와 epoll 비교", "epoll은 관심 목록을 커널에 둡니다", tags=["네트워크"], created_at=day(1))
+    pintos = add_post("pintos 알람", "바쁜 대기 없이 재우기", tags=["pintos", "OS"], created_at=day(3))
+    tagged = add_post("주차 회고", "이번 주 정리", tags=["Epoll"], created_at=day(4, 0))  # 12-04 00:00 KST
+
+    async def ids(**args):
+        result = await mcp_client.call_tool("search_posts", args)
+        assert not result.is_error, result.content
+        return [p["id"] for p in result.structured_content["posts"]]
+
+    assert await ids(keyword="EPOLL") == [tagged, epoll]  # 제목·본문·태그 부분 일치, 최신순
+    assert await ids(tag="PINTOS") == [pintos]  # 태그는 정확히 일치, 대소문자 무시
+    assert await ids(tag="pint") == []
+    assert await ids(since="2026-12-02", until="2026-12-03") == [pintos]  # until 날짜 하루 전체 포함
+    assert await ids(since="2026-12-04") == [tagged]  # 한국 시간 자정 기준
+    assert await ids(keyword="epoll", until="2026-12-03") == [epoll]
+    assert await ids() == [tagged, pintos, epoll]
+
+
+async def test_search_result_has_total_and_snippet_around_keyword(mcp_client):
+    body = "앞부분 " * 30 + "epoll_wait는 준비된 것만 돌려줍니다" + " 뒷부분" * 30
+    for i in range(3):
+        add_post(f"글 {i}", body, created_at=day(1 + i))
+
+    result = await mcp_client.call_tool("search_posts", {"keyword": "epoll_wait", "limit": 2})
+
+    data = result.structured_content
+    assert data["total"] == 3 and len(data["posts"]) == 2
+    snippet = data["posts"][0]["snippet"]
+    assert "epoll_wait" in snippet and snippet.startswith("…") and snippet.endswith("…")
+
+
+async def test_like_wildcards_in_keyword_are_literal(mcp_client):
+    add_post("이용률 100% 달성", "malloc")
+    add_post("다른 글", "100점")
+
+    result = await mcp_client.call_tool("search_posts", {"keyword": "100%"})
+
+    assert [p["title"] for p in result.structured_content["posts"]] == ["이용률 100% 달성"]
+
+
+async def test_reversed_period_is_invalid_input(mcp_client):
+    result = await mcp_client.call_tool("search_posts", {"since": "2026-12-05", "until": "2026-12-01"})
+
+    assert "[invalid_input]" in error_text(result)
+
+
+# ---------- detect_duplicate ----------
+
+
+@pytest.mark.parametrize(
+    ("cos", "level"),
+    [(DUPLICATE_HIGH + 0.01, "high"), (DUPLICATE_POSSIBLE + 0.01, "possible"), (DUPLICATE_POSSIBLE - 0.01, "low")],
+)
+async def test_duplicate_level_follows_top_similarity(mcp_client, cosine_embeddings, cos, level):
+    same = add_post("문맥 교환 비용", vector=axis(0))
+    add_post("무관한 글", vector=axis(5))
+
+    result = await mcp_client.call_tool("detect_duplicate", {"title": "초안", "body": f"cos={cos}"})
+
+    report = result.structured_content
+    assert report["level"] == level
+    assert report["top_similarity"] == pytest.approx(cos, abs=1e-3)
+    assert [p["post_id"] for p in report["similar_posts"]][0] == same
+    assert report["similar_posts"][0]["matched_text"].startswith("제목: 문맥 교환 비용")
+
+
+async def test_duplicate_with_empty_index_is_low(mcp_client, cosine_embeddings):
+    result = await mcp_client.call_tool("detect_duplicate", {"title": "초안", "body": "cos=0.9"})
+
+    assert result.structured_content["level"] == "low"
+    assert result.structured_content["similar_posts"] == []
+
+
+@pytest.mark.parametrize(
+    ("message", "code"),
+    [("429 RESOURCE_EXHAUSTED ... PerDay", "[embedding_quota]"), ("connection reset", "[embedding_unavailable]")],
+)
+async def test_embedding_failure_is_tool_error_with_reason(mcp_client, monkeypatch, message, code):
+    class Broken(Embeddings):
+        def embed_documents(self, texts):
+            raise RuntimeError(message)
+
+        def embed_query(self, text):
+            raise RuntimeError(message)
+
+    monkeypatch.setattr(embedding, "get_embeddings", Broken)
+
+    result = await mcp_client.call_tool("detect_duplicate", {"title": "초안", "body": "본문"})
+
+    assert code in error_text(result)
+    assert code in logs()[0].error
+
+
+async def test_blank_draft_is_rejected(mcp_client):
+    result = await mcp_client.call_tool("detect_duplicate", {"title": "   ", "body": "본문"})
+
+    assert "validation error" in error_text(result)
+
+
+# ---------- suggest_tags ----------
+
+
+async def test_tags_come_from_similar_posts_and_mentions(mcp_client, cosine_embeddings):
+    add_post("문맥 교환 비용", tags=["OS", "문맥교환"], vector=axis(0))
+    add_post("스레드 전환", tags=["OS", "스레드"], vector=axis(0))
+    add_post("먼 글", tags=["정글생활"], vector=axis(5))  # 유사도가 낮아 태그 후보가 아니다
+    add_post("태그만 빌려 줄 글", tags=["C", "TCP", "프로세스"])  # 색인 없음. 태그 이름만 쓰인다
+
+    body = "cos=0.9 프로세스와 스레드를 공부했는데 TCP는 아직이고 문맥 교환이 헷갈립니다"
+    result = await mcp_client.call_tool("suggest_tags", {"title": "초안", "body": body, "limit": 10})
+
+    tags = {t["name"]: t for t in result.structured_content["tags"]}
+    # 점수: 비슷한 글마다 유사도(0.9)를 더하고, 초안에 이름이 나오면 1을 더한다. 같은 점수는 이름순
+    assert list(tags) == ["문맥교환", "스레드", "OS", "TCP", "프로세스"]
+    assert tags["문맥교환"]["score"] == pytest.approx(1.9, abs=1e-3)  # 띄어 쓴 "문맥 교환"도 센다
+    assert tags["OS"]["score"] == pytest.approx(1.8, abs=1e-3) and not tags["OS"]["mentioned"]  # 비슷한 글 두 개
+    assert sorted(tags["OS"]["from_posts"]) == sorted(tags["문맥교환"]["from_posts"] + tags["스레드"]["from_posts"])
+    assert tags["프로세스"]["mentioned"] and tags["프로세스"]["from_posts"] == []
+    assert "C" not in tags  # TCP 안의 C는 세지 않는다. 먼 글의 "정글생활"도 후보가 아니다
+
+
+async def test_tag_limit(mcp_client, cosine_embeddings):
+    add_post("글", tags=["a1", "a2", "a3"], vector=axis(0))
+
+    result = await mcp_client.call_tool("suggest_tags", {"title": "초안", "body": "cos=0.9", "limit": 2})
+
+    assert len(result.structured_content["tags"]) == 2

@@ -46,6 +46,12 @@
 | 구현 수준 | 공식 Python SDK(`mcp`)로 실제 MCP 서버를 만든다. Agent도 MCP 클라이언트로 붙어 `tools/list`로 tool 목록을 받고 `tools/call`로 부른다. 같은 프로세스 안의 in-memory 연결을 쓴다 | 통합 시나리오 4단계가 "Agent가 MCP tool로 상세 정보를 가져온다"이다. Agent 호출과 외부 클라이언트 호출이 같은 경로를 타서 입력 검증과 호출 로그를 서버 한 곳에서 처리한다. in-memory 연결은 네트워크나 하위 프로세스 없이 MCP 메시지를 그대로 주고받는다 |
 | tool 목록 | `detect_duplicate`, `get_post`, `search_posts`, `suggest_tags` 4개 | 통합 시나리오의 단계마다 tool이 하나씩 대응한다: 유사 글 검색(3단계) → 상세 가져오기(4단계) → 추천 태그(5단계). `search_posts`는 "게시판 질문 답변" 유형의 조건 검색(키워드, 태그, 기간)을 맡는다. `summarize_thread`와 `create_post_draft`는 Agent의 LLM이 `get_post` 결과로 대신한다 |
 | tool 안의 LLM | 부르지 않는다. tool은 DB 조회와 벡터 검색만 한다. `suggest_tags`는 비슷한 글들의 기존 태그를 유사도로 가중해 고른다. 요약, 제목 개선 같은 생성은 Agent의 LLM이 한다 | tool 결과가 결정적이라 테스트하기 쉽고, LLM 실패(반복 출력, 시간 초과)가 tool 안으로 들어오지 않는다. 추천 태그가 게시판에 이미 있는 태그에서 나와 태그가 흩어지지 않는다. LLM 호출은 Agent 한 곳에 모인다 |
+| 외부 연결 | stdio 실행(`python -m app.mcp_server`)만 둔다. Agent와 테스트는 in-memory로 붙는다 | Claude Code나 MCP Inspector에 명령 한 줄로 등록해 시연할 수 있고, FastAPI 서버와 따로 돈다. HTTP(`/mcp`)는 FastAPI lifespan에 세션 매니저를 엮어야 하는데 쓸 클라이언트가 없다 |
+| 오류 응답 | MCP 표준 `isError`. 메시지는 `[코드] 이유` 형식이고 코드는 `not_found`, `invalid_input`, `embedding_quota`, `embedding_unavailable`이다. 입력 타입과 범위는 tool 인자의 `Field` 제약으로 schema에 싣고, SDK가 함수를 부르기 전에 검사한다(검증 실패도 `isError`) | 어떤 MCP 클라이언트든 실패로 알아보고, Agent의 LLM은 메시지를 읽고 인자를 고치거나 실패 이유를 최종 답변에 쓸 수 있다. 코드는 사람이 로그를 거를 때 쓴다 |
+| 호출 로그 | SDK middleware가 모든 `tools/call`을 `tool_calls`에 남긴다(입력, 출력, 오류, 걸린 시간). Agent는 `_meta`의 `board/run_id`로 실행 ID를 실어 보낸다 | middleware는 입력 검증보다 바깥에서 돌아 검증 실패와 없는 tool 호출까지 남는다. tool 함수마다 로그 코드를 넣지 않아도 된다. 로그 저장이 실패해도 tool 결과는 돌려준다 |
+| `search_posts` | 키워드는 제목, 본문, 태그에 ILIKE 부분 일치(`%`, `_`는 글자 그대로). 태그는 대소문자를 무시한 정확한 일치. 기간은 한국 시간 날짜(`until`은 그날 끝까지). 최신순, 전체 개수와 키워드 주변 snippet을 함께 준다 | 한국어는 조사가 붙어도 부분 일치로 걸린다. PostgreSQL 전문 검색은 기본 설정에 한국어 형태소 분석기가 없다. 의미 검색은 `detect_duplicate`가 맡는다 |
+| `detect_duplicate` 판정 | 초안을 `제목: …\n\n본문` 모양의 문서 형식으로 embedding해 리트리버로 비슷한 글을 찾는다. 1등 유사도 0.85 이상이면 high, 0.73 이상이면 possible, 그 아래는 low | 실험(`backend/experiments/duplicate/`, 초안 22개): 같은 질문 0.872~0.937(8개 모두 원래 글이 1등), 주제만 같음 0.740~0.835, 무관 0.632~0.716. 기준은 묶음 사이 간격의 가운데다. 질문 형식 두 가지는 "주제만 같음"과 "무관"이 겹쳤다. 간격이 0.02~0.04로 좁아 level은 참고용이고, Agent는 비슷한 글 목록을 보고 판단한다. 과제 예시 입력(문맥 교환 비용)은 0.843으로 possible이고 같은 질문 글(#23)이 1등이다 |
+| `suggest_tags` | 게시판에 있는 태그만 추천한다. 점수는 유사도 0.73 이상인 비슷한 글에 달린 태그의 유사도 합에, 초안에 태그 이름이 나오면 1을 더한 값이다. 영문 태그는 낱말 경계로(TCP 안의 C는 세지 않음), 한글 태그는 띄어쓰기를 무시하고 찾는다 | 태그 이름이 흩어지지 않는다. 0.73은 "주제가 같다"의 하한이라 무관한 글의 태그가 끼지 않는다 |
 
 ## 보류 (공부 후 결정)
 
@@ -56,5 +62,5 @@
 1. Day 1 뼈대: 게시판 CRUD, 화면, seed, LLM 연결 확인 ← 완료
 2. embedding과 벡터 검색을 공부한 뒤 RAG 결정 ← 완료
 3. RAG 구현 ← 완료
-4. MCP 결정과 구현
+4. MCP 결정과 구현 ← 완료
 5. Agent와 통합 시나리오
