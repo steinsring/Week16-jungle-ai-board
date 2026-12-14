@@ -1,6 +1,8 @@
 """seed 데이터 적재: uv run python -m app.seed [--reset]
 
 --reset을 주면 모든 테이블을 지우고 다시 만든다. 주지 않으면 게시글이 이미 있을 때 아무것도 하지 않는다.
+게시글은 파일에 적힌 순서대로 넣어 번호(1, 2, …)가 파일 순서를 따른다. 새 글은 파일 끝에 더해야
+문서와 예시에 적힌 기존 글 번호가 바뀌지 않는다. 작성 시간은 각 글의 created_at을 그대로 쓴다.
 """
 
 import argparse
@@ -29,7 +31,6 @@ def main() -> None:
     create_tables()
 
     raw_posts = json.loads(SEED_FILE.read_text(encoding="utf-8"))
-    raw_posts.sort(key=lambda p: p["created_at"])  # id가 작성 시간 순서를 따르도록
 
     with SessionLocal() as db:
         if db.scalar(select(func.count(Post.id))):

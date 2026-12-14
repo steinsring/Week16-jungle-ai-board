@@ -2,6 +2,8 @@
 
 실행: cd backend && uv run python -m experiments.rag_answer.run
 필요: 개발 DB에 seed와 색인(uv run python -m app.index)이 되어 있어야 한다.
+results.md는 게시글 43개일 때(2026-12-12) 잰 결과다. 2026-12-14에 seed를 83개로 늘렸고, 새 글은 이 실험의
+"답이 없는 질문" 주제(argument passing, 버퍼 캐시, HTTPS, B-트리, 이력서 등)를 피해서 썼다.
 
 운영 코드(app.rag)를 그대로 돌린다. 질문 하나당 검색(embedding 1건)은 한 번, 답변 생성(Raon)은 RUNS번 한다.
 Raon은 temperature가 1.0으로 고정이라 같은 질문에도 판단이 흔들릴 수 있어서 여러 번 잰다.

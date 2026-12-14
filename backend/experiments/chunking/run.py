@@ -61,8 +61,13 @@ class Chunk:
     text: str
 
 
+# 실험은 게시글 43개로 했다(2026-12-12). 2026-12-14에 seed를 83개로 늘렸지만, queries.json의 정답 글은
+# 43개 기준으로 매겼으므로 다시 돌릴 때도 앞의 43개만 쓴다. seed는 파일 순서대로 적재해서 앞 43개의 번호는 그대로다.
+EXPERIMENT_POSTS = 43
+
+
 def load_posts() -> list[Post]:
-    raw = sorted(json.loads(SEED_FILE.read_text(encoding="utf-8")), key=lambda p: p["created_at"])
+    raw = json.loads(SEED_FILE.read_text(encoding="utf-8"))[:EXPERIMENT_POSTS]
     # seed.py와 같은 순서로 적재하므로 DB id와 같다
     return [
         Post(i, p["title"], p["tags"], p["body"], [c["body"] for c in p["comments"]])

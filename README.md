@@ -34,7 +34,7 @@ docker compose up -d
 cd backend
 cp .env.example .env          # API 키 입력
 uv sync
-uv run python -m app.seed     # 게시글 43개 적재 (--reset: 전부 지우고 다시)
+uv run python -m app.seed     # 게시글 83개 적재 (--reset: 전부 지우고 다시)
 uv run python -m app.index    # 게시글을 chunk로 잘라 embedding해 저장 (embedding API 키 필요)
 uv run uvicorn app.main:app --reload
 
@@ -116,7 +116,14 @@ agent_runs (id, request, request_type, final_answer, status, steps JSONB, result
 tool_calls (id, run_id → agent_runs, tool_name, input JSONB, output JSONB, error, duration_ms, created_at)
 ```
 
-Seed 데이터(`backend/seed/posts.json`)는 2026년 11월 9일부터 12월 10일까지 5주 동안 쓰인 게시글 43개와 댓글 85개입니다. 주차별 주제는 알고리즘 → 자료구조·malloc → 네트워크·웹서버 → OS·pintos → RAG·MCP·Agent 순이고, 통합 시나리오를 위한 문맥 교환 관련 글과 논쟁이 붙은 댓글 스레드, chunking 실험을 위한 1200~2100자 정리 글 5개(한 글 안에서 주제가 여러 번 바뀜)도 들어 있습니다.
+Seed 데이터(`backend/seed/posts.json`)는 2026년 11월 9일부터 12월 14일까지 6주 동안 쓰인 게시글 83개와 댓글 210개입니다(작성자 26명). 주차별 주제는 알고리즘 → 자료구조·malloc → 네트워크·웹서버 → OS·pintos → RAG·MCP·Agent → 발표 준비·팀 빌딩 순입니다. 들어 있는 것:
+
+- 글 형식: 질문, 정리 글, 회고, 공지, 버그 해결 후기, 자료 공유, 잡담
+- 댓글 흐름: 댓글 없는 미해결 질문, 작성자의 "해결했습니다" 후기, 틀린 답을 바로잡는 정정, 6~8개짜리 토론, 논쟁이 붙은 스레드
+- 시연용 글: 통합 시나리오를 위한 문맥 교환 관련 글, 기존 글과 거의 같은 질문을 다시 올린 글 5개(#46, #50, #57, #63, #67), 이번 주(12월 14일) 글
+- chunking 실험을 위한 1200~2100자 정리 글 5개(한 글 안에서 주제가 여러 번 바뀜)
+
+seed는 파일 순서대로 번호를 매깁니다. 처음 43개(#1~#43)로 chunking, RAG 답변 실험을 했고, 나머지 40개는 2026-12-14에 더했습니다.
 
 ## RAG 구현 방식
 
