@@ -58,3 +58,23 @@ class PostDetail(BaseModel):
     tags: list[str]
     created_at: datetime
     comments: list[CommentOut]
+
+
+class RagAskRequest(BaseModel):
+    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+
+
+class RagSource(BaseModel):
+    post_id: int
+    title: str
+
+
+class RagRetrievedPost(RagSource):
+    similarity: float  # 이 글에서 가장 가까운 chunk의 cosine 유사도
+
+
+class RagAskResponse(BaseModel):
+    answer: str
+    insufficient: bool  # 근거 부족이면 true. 이때 sources는 비어 있다
+    sources: list[RagSource]  # 답에 실제로 쓴 글
+    retrieved: list[RagRetrievedPost]  # 검색된 글 전체

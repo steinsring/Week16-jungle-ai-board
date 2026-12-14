@@ -58,11 +58,14 @@ API 테스트: `cd backend && uv run pytest` (Docker의 `board_test` DB를 씁�
 | `CHAT_MODEL` | 채팅 모델 이름 | `gemini-flash-latest` |
 | `CHAT_API_KEY` | 채팅 모델 API 키. 비우면 제공자 기본 환경변수(`GOOGLE_API_KEY` 등)를 씁니다 | |
 | `CHAT_BASE_URL` | OpenAI 호환 API 주소. 예: Raon `https://raon-api.krafton.ai/v1` | |
+| `CHAT_MAX_TOKENS` | 응답 한 번의 출력 토큰 상한(추론 토큰 포함). 모델이 같은 말을 반복할 때 끊습니다 | `2048` |
+| `CHAT_TIMEOUT_SECONDS` | 채팅 모델 요청 시간 제한(초) | `60` |
 | `EMBEDDING_PROVIDER` | embedding 모델의 LangChain 통합 이름 | `google_genai` |
 | `EMBEDDING_MODEL` | embedding 모델 이름 | `gemini-embedding-2` |
 | `EMBEDDING_API_KEY` | embedding 모델 API 키 | |
 | `EMBEDDING_BASE_URL` | OpenAI 호환 API 주소 | |
 | `EMBEDDING_DIMENSIONS` | 벡터 차원. 바꾸면 저장된 벡터를 모두 다시 만들어야 합니다 | `768` |
+| `RAG_MIN_SIMILARITY` | 검색 1등의 cosine 유사도가 이보다 낮으면 LLM을 부르지 않고 "근거 부족"으로 답합니다 | `0.60` |
 | `LANGSMITH_TRACING` | `true`면 LLM 호출과 Agent 단계를 [LangSmith](https://smith.langchain.com)로 추적합니다 (선택) | `false` |
 | `LANGSMITH_API_KEY` | LangSmith API 키. 비어 있으면 추적을 켜지 않습니다 | |
 | `LANGSMITH_PROJECT` | LangSmith에서 트레이스를 모아 볼 프로젝트 이름 | `krafton-jungle-ai-board` |
@@ -87,7 +90,7 @@ API 테스트: `cd backend && uv run pytest` (Docker의 `board_test` DB를 씁�
 | GET | `/api/posts/<id>` | 게시글 상세 조회 | ✅ |
 | POST | `/api/posts` | 게시글 작성 | ✅ |
 | POST | `/api/posts/<id>/comments` | 댓글 작성 | ✅ |
-| POST | `/api/rag/ask` | 게시판 데이터 기반 질문 답변 | 예정 |
+| POST | `/api/rag/ask` | 게시판 데이터 기반 질문 답변. 답변, 근거 부족 여부, 참고 게시글, 검색된 글과 유사도를 돌려줍니다 | ✅ |
 | POST | `/api/agent/run` | 자연어 요청을 받아 Agent 실행 | 예정 |
 
 FastAPI 자동 문서: http://localhost:8000/docs

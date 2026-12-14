@@ -30,6 +30,8 @@ def get_chat_model() -> BaseChatModel:
     return init_chat_model(
         settings.chat_model,
         model_provider=settings.chat_provider,
+        max_tokens=settings.chat_max_tokens,
+        timeout=settings.chat_timeout_seconds,
         **_client_kwargs(settings.chat_api_key, settings.chat_base_url),
     )
 

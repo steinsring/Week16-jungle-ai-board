@@ -17,6 +17,10 @@ class Settings(BaseSettings):
     chat_model: str = "gemini-flash-latest"
     chat_api_key: str | None = None
     chat_base_url: str | None = None
+    # 응답 한 번의 출력 토큰 상한(추론 토큰 포함)과 요청 시간 제한. Raon이 같은 말을 반복하며 13만 토큰을
+    # 만들어 9분 넘게 걸린 적이 있어서 둔다. 상한에 걸리면 그 요청은 실패로 처리된다.
+    chat_max_tokens: int = 2048
+    chat_timeout_seconds: float = 60
 
     embedding_provider: str = "google_genai"
     embedding_model: str = "gemini-embedding-2"
@@ -24,6 +28,11 @@ class Settings(BaseSettings):
     embedding_base_url: str | None = None
     # 벡터 차원. chunks.embedding 컬럼의 vector(N)과 같아야 한다. 바꾸면 전부 재색인해야 한다.
     embedding_dimensions: int = 768
+
+    # RAG: 1등 chunk의 cosine 유사도가 이 값보다 낮으면 LLM을 부르지 않고 "근거 부족"으로 답한다.
+    # chunking 실험에서 관련 있는 질문은 최소 0.626, 관련 없는 질문은 최대 0.602였다(gemini-embedding-2, 768차원).
+    # embedding 모델이나 작업 지시 prefix를 바꾸면 분포가 달라지므로 다시 재야 한다.
+    rag_min_similarity: float = 0.60
 
     # LangSmith 추적 (선택). 켜면 LLM 호출 내용이 LangSmith 서버로 전송된다.
     langsmith_tracing: bool = False
