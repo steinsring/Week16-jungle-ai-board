@@ -73,7 +73,7 @@ TYPE_GUIDES: dict[str, str] = {
     "rag_search 결과의 below_threshold가 true면 게시판에 근거가 없을 가능성이 크다.",
     "duplicate_check": "① detect_duplicate로 초안과 비슷한 글을 찾는다. ② 유사도가 높은 글 1~2개를 get_post로 읽어 "
     "정말 같은 질문인지, 댓글에 이미 답이 있는지 확인한다. ③ suggest_tags로 태그 후보를 받는다.",
-    "writing_help": "create_post_draft로 추천 제목, 본문 구성, 다듬은 본문, 태그를 받는다. "
+    "writing_help": "create_post_draft로 추천 제목, 본문 구성(소제목), 태그를 받는다. "
     "필요하면 detect_duplicate로 비슷한 글을 찾아 제목과 구성을 참고한다.",
     "comment_summary": "요청에 글 ID가 있으면 summarize_thread로 요약을 받는다. ID가 없으면 search_posts로 글을 찾은 뒤 summarize_thread를 부른다. "
     "요약에 없는 세부(코드, 정확한 문장)가 필요할 때만 get_post로 원문을 읽는다.",
@@ -90,8 +90,8 @@ FINAL_GUIDES: dict[str, str] = {
     "duplicate_check": "초안이 기존 글과 중복인지 판단하고 새 글로 올릴지, 기존 글에 댓글을 달지 제안한다. "
     "같은 질문이 이미 있고 댓글에 답이 있으면 그 글에 댓글로 이어 묻기를 권한다(comment_post_id). "
     "초안이 기존 글과 다른 점을 묻는다면 새 글을 권한다(comment_post_id는 null).",
-    "writing_help": "추천 제목(1~3개), 추천 태그, 본문 구성 제안을 준다. create_post_draft 결과가 있으면 그 제목, 구성, 태그를 바탕으로 쓰고 "
-    "초안에 없는 내용을 더하지 않는다.",
+    "writing_help": "추천 제목(1~3개), 추천 태그, 본문 구성 제안을 준다. create_post_draft 결과가 있으면 그 제목, 구성, 태그를 바탕으로 쓴다. "
+    "본문을 대신 써 주지 않고, 초안에 없는 내용을 더하지 않는다.",
     "comment_summary": "글의 질문과 댓글 흐름(누가 어떤 의견을 냈고 어떻게 정리됐는지)을 요약한다. 글 번호를 [#글번호]처럼 표시한다. "
     "summarize_thread 결과가 있으면 그 요약과 사람별 의견을 바탕으로 쓰고 새 내용을 더하지 않는다.",
     "moderation": "의견이 맞서거나 말투가 거친 댓글이 있는 글을 [#글번호]처럼 글 번호와 함께 알려 주고, 어떤 점이 문제인지 짧게 설명한다. "

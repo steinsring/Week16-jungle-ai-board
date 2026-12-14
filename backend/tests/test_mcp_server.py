@@ -530,16 +530,31 @@ async def test_llm_is_tried_three_times_then_reported_as_llm_unavailable(mcp_cli
 async def test_create_post_draft_takes_tags_from_board_not_llm(mcp_client, cosine_embeddings, fake_chat):
     add_post("문맥 교환 비용", tags=["OS", "문맥교환"], vector=axis(0))
     chat = fake_chat(
-        mcp_server.PostDraftFields(title="문맥 교환 비용이 궁금합니다", outline=["상황", "궁금한 점"], body="다듬은 본문")
+        mcp_server.PostDraftFields(title="문맥 교환 비용이 궁금합니다", outline=["## 상황", "궁금한 점: 비용의 정체"])
     )
 
     result = await mcp_client.call_tool("create_post_draft", {"body": "cos=0.9 문맥 교환 비용이 헷갈립니다"})
 
     assert not result.is_error, result.content
     data = result.structured_content
-    assert (data["title"], data["outline"], data["body"]) == ("문맥 교환 비용이 궁금합니다", ["상황", "궁금한 점"], "다듬은 본문")
+    assert (data["title"], data["outline"]) == ("문맥 교환 비용이 궁금합니다", ["상황", "궁금한 점"])  # 소제목은 코드가 정리
+    assert "body" not in data  # 본문은 다시 쓰지 않는다
     assert data["tags"] == ["문맥교환", "OS"]  # suggest_tags와 같은 계산(초안에 나온 문맥교환이 1등)
     assert "제목: (없음)" in chat.inputs[0] and "cos=0.9 문맥 교환 비용이 헷갈립니다" in chat.inputs[0]
+
+
+async def test_draft_is_asked_again_once_when_no_heading_survives(mcp_client, cosine_embeddings, fake_chat):
+    sentence = "프로세스와 스레드 차이를 공부하다가 문맥 교환 비용이 무엇인지 헷갈린다는 질문입니다."
+    chat = fake_chat(
+        mcp_server.PostDraftFields(title="제목", outline=[sentence]),
+        mcp_server.PostDraftFields(title="제목", outline=["공부한 내용", "헷갈리는 점"]),
+    )
+    result = await mcp_client.call_tool("create_post_draft", {"body": "cos=0.9 초안"})
+    assert result.structured_content["outline"] == ["공부한 내용", "헷갈리는 점"] and len(chat.inputs) == 2
+
+    chat = fake_chat(*[mcp_server.PostDraftFields(title="제목", outline=[sentence])] * 2)
+    result = await mcp_client.call_tool("create_post_draft", {"body": "cos=0.9 초안"})
+    assert result.structured_content["outline"] == [] and len(chat.inputs) == 2  # 두 번째도 비면 빈 구성 그대로
 
 
 @pytest.mark.parametrize(
