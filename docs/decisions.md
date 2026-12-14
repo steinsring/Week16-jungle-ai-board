@@ -25,7 +25,7 @@
 | 영역 | 결정 | 이유 |
 | --- | --- | --- |
 | 벡터 저장 | 직접 만든 `chunks` 테이블(`post_id` → `posts` ON DELETE CASCADE). 검색은 `ORDER BY embedding <=> :q LIMIT k`를 SQL로 직접 쓴다. LangChain `PGVector`/`PGVectorStore`는 쓰지 않는다 | 과제 필수 항목인 "질문 embedding과 chunk embedding 비교 후 top-k"가 코드에 그대로 드러난다. `posts`와 JOIN해서 제목, 태그, 기간을 가져오고 거를 수 있다. 게시글과 같은 세션·트랜잭션을 쓴다. `PGVectorStore`는 자기 테이블만 조회해서 이 값들을 chunk 행에 복사해야 한다 |
-| embedding 모델과 차원 | `gemini-embedding-2`, `output_dimensionality=768`(`EMBEDDING_DIMENSIONS`), 컬럼 `vector(768)`. 처음엔 001로 정했다가 2로 바꿨다 | MRL로 학습된 모델이라 768로 줄여도 품질 손실이 작다(001 기준 MTEB 67.99 vs 68.16). 저장·계산량이 1/4이고 HNSW 한도(2000차원) 안에 든다. 차원은 바꾸면 전부 재색인해야 하므로 처음에 고정한다. 2는 `task_type` 대신 입력 앞에 작업 지시를 붙인다: 질문은 `task: question answering \| query: …`, 문서는 `title: … \| text: …`. 무료 등급은 모델마다 하루 1000건이 한도다 |
+| embedding 모델과 차원 | `gemini-embedding-2`, `output_dimensionality=768`(`EMBEDDING_DIMENSIONS`), 컬럼 `vector(768)`. 처음엔 001로 정했다가 2로 바꿨다 | MRL로 학습된 모델이라 768로 줄여도 품질 손실이 작다(Gemini API 문서의 차원별 MTEB: 2048차원 68.16, 768차원 67.99. 표에 모델 이름은 적혀 있지 않다). 저장·계산량이 1/4이고 HNSW 한도(2000차원) 안에 든다. 차원은 바꾸면 전부 재색인해야 하므로 처음에 고정한다. 2는 `task_type` 대신 입력 앞에 작업 지시를 붙인다: 질문은 `task: question answering \| query: …`, 문서는 `title: … \| text: …`. 무료 등급은 모델마다 하루 1000건이 한도다 |
 | 거리 | cosine 거리(`<=>`). 작을수록 가깝다 | 길이에 영향받지 않아 768로 자른 벡터를 따로 정규화하지 않아도 된다 |
 | 벡터 인덱스 | 만들지 않고 전체 비교(exact scan)로 시작한다 | chunk가 수백 개 이하라 1ms 안에 끝난다. 결과가 정확해서 "근거 부족" 임계값을 정할 거리 분포를 믿을 수 있다. 태그·기간 필터와 함께 써도 결과가 k개보다 적게 나오지 않는다. 인덱스는 재색인 없이 나중에 붙일 수 있다 |
 | embedding 갱신 | 글이나 댓글을 저장하면 응답 뒤 `BackgroundTasks`로 그 글의 chunk만 지우고 다시 만든다. 실패하면 로그만 남긴다. 전체 재색인은 `app.index` 스크립트로 한다 | "AI로 점검" 뒤 저장한 글이 바로 다음 검색에 나와야 한다. embedding API가 실패해도 글 저장은 성공해야 한다. 누락과 모델 교체는 전체 재색인으로 복구한다 |
