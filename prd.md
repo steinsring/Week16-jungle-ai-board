@@ -41,7 +41,7 @@ flowchart TD
 ### 글에 장면 첨부하기
 
 1. **FEN 붙여넣기** — 질문자가 수를 두기 전 포지션의 FEN을 붙여넣는다. Flask에서 python-chess로 검증하고 오류가 있으면 수정할 부분을 안내한다.
-2. **보드 렌더링** — [chessboard-element](https://justinfagnani.github.io/chessboard-element/docs/) 등 오픈소스 컴포넌트로 기물 배치를 그리고 누구 차례인지 표시한다. D1에서는 기물을 자유롭게 배치하는 편집 기능을 제외한다.
+2. **보드 렌더링** — 로컬 SVG 기물과 JavaScript로 기물 배치를 그리고 누구 차례인지 표시한다. D1에서는 기물을 자유롭게 배치하는 편집 기능을 제외한다.
 3. **실제 수 입력(선택)** — 보드에서 기물을 출발 칸에서 도착 칸으로 드래그해 한 수를 기록한다. python-chess로 검증해 불법 수는 원위치로 되돌린다. 시작 위치(`fen`)와 실제 수(`played_move_uci`)를 따로 저장하며, 실제 수 없이 FEN만 첨부할 수도 있다.
 
 ### 게시글 분석 분기
@@ -128,6 +128,10 @@ HTML·CSS·JavaScript 화면에서 `fetch`로 Flask API를 호출한다. SQLite�
 | POST | `/api/posts/<id>/analysis` | 등록된 글 ID, 본문 없음 | 글 하단의 AI 분석 버튼으로 호출한다. 저장된 분석이 있으면 재사용하고, 없으면 2절의 네 가지 분기에 따라 분석한다. 분석 유형, 엔진 결과, 피드백, 참고 글과 캐시 사용 여부를 반환한다. |
 | POST | `/api/posts/<id>/summary` | 등록된 글 ID, 본문 없음 | AI 요약 버튼으로 호출한다. 글과 최신 댓글의 요약, 핵심 논점, 댓글 수와 캐시 사용 여부를 반환한다. |
 | POST | `/api/tags/suggest` | 작성 중인 글의 `title`, `body` | 글을 등록하기 전에 `suggest_tags`로 추천한 태그 목록을 `suggested_tags`에 반환한다. |
+
+### 보드 입력 검증
+
+글 작성 화면에서는 내부 검증 경로 `POST /api/positions/validate`에 `fen`과 선택 필드 `played_move_uci`를 보낸다. 서버는 정규화한 `fen`, 합법 수 목록 `legal_moves`와 실제 수가 있을 때의 `after_fen`을 반환한다. 검증 중에는 게시글을 저장하거나 엔진 분석을 실행하지 않는다.
 
 ### 공통 API 응답 형식
 
