@@ -227,7 +227,7 @@ flowchart TD
 
 평가: 답이 없는 질문 28회는 모두 근거 부족으로 판정했고, 답이 있는 질문 30회는 27회 성공했다(근거 부족 오판 0회). 자세히: [docs/rag.md](docs/rag.md)
 
-## MCP tool 목록
+## MCP 구현 방식과 tool 목록
 
 게시판 기능을 tool 9개로 내놓는 MCP 서버(`backend/app/mcp_server.py`)를 공식 Python SDK로 만들었다. Agent, 테스트, 외부 클라이언트가 모두 같은 서버에 MCP 규격으로 붙는다.
 
@@ -274,7 +274,41 @@ flowchart LR
 - **입력 검증, 오류, 로그:** 인자의 타입과 `Field` 제약이 schema가 되고 SDK가 먼저 검사한다. 실패는 MCP 표준 `isError`와 `[코드] 이유`(`not_found`, `invalid_input`, `embedding_quota`, `embedding_unavailable`, `llm_unavailable`)로 돌려준다. middleware가 모든 `tools/call`을 `tool_calls` 테이블에 남긴다.
 - **연결:** Agent와 테스트는 in-memory로, Claude Code, MCP Inspector, `app.mcp_demo`는 stdio(`python -m app.mcp_server`)로 붙는다.
 
-자세히: [docs/mcp.md](docs/mcp.md)
+**tool 정의.** 함수에 `@mcp.tool()`을 붙이면 tool이 된다. 함수 이름, docstring, 인자 타입이 그대로 MCP의 tool 이름, 설명, 입력 schema가 된다. 그래서 tool 정의가 코드 한 곳에만 있다.
+
+```python
+@mcp.tool()
+def get_post(post_id: Annotated[int, Field(ge=1, description="게시글 ID")]) -> PostDetail:
+    """게시글 하나의 제목, 본문, 태그, 작성자, 작성일과 댓글 전체를 돌려준다."""
+```
+
+| 함수의 부분 | MCP에서 쓰이는 곳 |
+| --- | --- |
+| 함수 이름 | tool 이름 |
+| docstring | tool 설명. LLM이 어떤 tool을 쓸지 고를 때 읽는다 |
+| 인자 타입과 `Field` 제약 | 입력 JSON schema (예: `{"type": "integer", "minimum": 1}`). SDK가 함수를 부르기 전에 검사한다 |
+| 반환 타입(Pydantic 모델) | 출력 schema. 결과는 `structured_content`로 나간다 |
+
+**Agent와의 연결.** Agent는 tool 함수를 직접 부르지 않고 MCP 클라이언트로 서버에 붙는다. `tools/list`로 받은 schema를 LLM의 function calling 형식으로 바꿔 넘기고, LLM이 고른 tool을 `tools/call`로 부른다. Agent가 부르든 Claude Code가 부르든 같은 검증, 같은 오류 형식, 같은 로그 경로를 탄다.
+
+```mermaid
+sequenceDiagram
+    participant G as Agent 그래프
+    participant S as MCP 서버
+    participant L as LLM
+    G->>S: tools/list (in-memory MCP Client)
+    S-->>G: tool 이름, 설명, 입력 schema
+    Note over G: schema를 function calling 형식으로 바꾼다<br/>초안 tool은 title, body를 뺀다
+    loop decide와 act
+        G->>L: 유형별 tool 목록과 대화
+        L-->>G: 고른 tool과 인자
+        G->>S: tools/call, _meta에 board/run_id
+        Note over S: middleware가 입력, 출력, 오류, 걸린 시간을 기록
+        S-->>G: structured_content 또는 isError(오류 코드와 이유)
+    end
+```
+
+자세히(생성 tool 측정, 태그 처리 흐름, 연결 명령, 테스트): [docs/mcp.md](docs/mcp.md)
 
 ## Agent 처리 흐름
 
