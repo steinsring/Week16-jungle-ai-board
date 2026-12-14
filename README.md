@@ -106,14 +106,63 @@ FastAPI 자동 문서: http://localhost:8000/docs
 
 ## 데이터 구조
 
-```
-posts (id, title, body, author, created_at)
-comments (id, post_id → posts, author, body, created_at)
-tags (id, name UNIQUE)
-post_tags (post_id → posts, tag_id → tags)
-chunks (id, post_id → posts, seq, text, embedding vector(768))
-agent_runs (id, request, request_type, final_answer, status, steps JSONB, result JSONB, created_at, finished_at)
-tool_calls (id, run_id → agent_runs, tool_name, input JSONB, output JSONB, error, duration_ms, created_at)
+```mermaid
+erDiagram
+    posts ||--o{ comments : "댓글"
+    posts ||--o{ post_tags : "태그 연결"
+    tags ||--o{ post_tags : "태그 연결"
+    posts ||--o{ chunks : "RAG 색인"
+    agent_runs ||--o{ tool_calls : "run_id로 묶음"
+    posts {
+        int id PK
+        string title
+        text body
+        string author
+        timestamptz created_at
+    }
+    comments {
+        int id PK
+        int post_id FK
+        string author
+        text body
+        timestamptz created_at
+    }
+    tags {
+        int id PK
+        string name UK
+    }
+    post_tags {
+        int post_id FK
+        int tag_id FK
+    }
+    chunks {
+        int id PK
+        int post_id FK
+        int seq
+        text text
+        vector embedding "768차원"
+    }
+    agent_runs {
+        int id PK
+        text request
+        string request_type
+        text final_answer
+        string status
+        jsonb steps
+        jsonb result
+        timestamptz created_at
+        timestamptz finished_at
+    }
+    tool_calls {
+        int id PK
+        int run_id FK
+        string tool_name
+        jsonb input
+        jsonb output
+        text error
+        int duration_ms
+        timestamptz created_at
+    }
 ```
 
 Seed 데이터(`backend/seed/posts.json`)는 2026년 11월 9일부터 12월 14일까지 6주 동안 쓰인 게시글 83개와 댓글 210개다(작성자 26명). 주차별 주제는 알고리즘 → 자료구조·malloc → 네트워크·웹서버 → OS·pintos → RAG·MCP·Agent → 발표 준비·팀 빌딩 순이다. 들어 있는 것은 다음과 같다.
@@ -254,15 +303,31 @@ Raon은 temperature가 1.0으로 고정이라 질문마다 세 번씩 돌렸다.
 
 게시판 기능을 tool 9개로 내놓는 MCP 서버 하나를 만들고(`backend/app/mcp_server.py`), Agent, 테스트, 외부 클라이언트가 모두 이 서버에 MCP 규격으로 붙는다.
 
-```
-                   ┌───────────── MCP 서버 (jungle-board) ─────────────┐
-Agent ──in-memory──▶│ middleware: 모든 tools/call → tool_calls 테이블   │
-테스트 ─in-memory──▶│ 입력 검증 (SDK, Field 제약)                      │──▶ PostgreSQL (posts, chunks)
-Claude Code ─stdio─▶│ tool 9개: search_posts, get_post, rag_search,    │──▶ Gemini embedding
-mcp_demo ───stdio──▶│           detect_duplicate, suggest_tags,        │
-                   │           tag_stats, search_comments,            │──▶ Raon (생성 tool 2개만)
-                   │           summarize_thread, create_post_draft    │
-                   └──────────────────────────────────────────────────┘
+```mermaid
+flowchart LR
+    subgraph CL["클라이언트"]
+        A["Agent"]
+        T["테스트"]
+        CC["Claude Code<br/>MCP Inspector"]
+        DM["mcp_demo"]
+    end
+    subgraph SV["MCP 서버 jungle-board"]
+        M["middleware<br/>모든 tools/call을 tool_calls에 기록"]
+        V["입력 검증<br/>Field 제약, SDK가 검사"]
+        R["조회 tool 7개<br/>search_posts, get_post, search_comments,<br/>tag_stats, rag_search,<br/>detect_duplicate, suggest_tags"]
+        G["생성 tool 2개<br/>summarize_thread, create_post_draft"]
+        M --> V
+        V --> R
+        V --> G
+    end
+    A -- in-memory --> M
+    T -- in-memory --> M
+    CC -- stdio --> M
+    DM -- stdio --> M
+    R --> DB[("PostgreSQL<br/>posts, comments, chunks")]
+    R --> EM["Gemini embedding"]
+    G --> DB
+    G --> LM["Raon 채팅 모델"]
 ```
 
 ### 1. tool 정의
@@ -303,11 +368,32 @@ FastAPI가 Pydantic 타입으로 요청을 검증하고 문서를 만드는 것�
   - 호출 방식: 채팅 모델을 구조화 출력으로 부른다. 추론 강도는 `low`, 출력 상한은 2,048토큰이고, 세 번까지 부른다.
   - 코드가 정하는 칸: 태그, 댓글 단 사람, 글 ID·제목·댓글 수, 소제목 모양은 코드가 정해 LLM이 흔들 수 있는 범위를 줄였다.
   - MCP sampling을 쓰지 않은 이유: 서버가 클라이언트의 LLM을 빌리는 방식이다. 하지만 SDK 2.3.0 문서가 sampling 콜백을 deprecated 기능용으로 두고 있다.
-- **맞는 태그가 없을 때:** 게시판과 무관한 주제(쿠버네티스 HPA)의 초안은 추천 태그가 빈 칸으로 나왔다. 그래서 게시판 태그가 하나도 맞지 않을 때만 LLM이 새 태그 후보를 내게 했다.
-  - 새 태그를 내는 곳: `create_post_draft`의 `new_tags`와 "AI로 점검"의 추천 태그.
-  - 코드가 하는 정리: `#`과 공백을 지우고, 대소문자만 다른 게시판 태그는 게시판 이름으로 바꾼다. 새 태그는 20자 이내로 3개까지다.
-  - 보여 주는 방식: 화면과 답에 "새 태그"로 구분해 보여 준다. 게시판 태그가 하나라도 맞으면 새 태그는 버려서 태그가 흩어지지 않게 했다.
-  - 지시 위치: 칸 설명에만 적었을 때는 LLM이 새 태그 칸을 비웠다. 시스템 지시에도 적자 5번 모두 채웠다.
+- **`create_post_draft`의 처리 순서:** 게시판과 무관한 주제(쿠버네티스 HPA)의 초안은 추천 태그가 빈 칸으로 나왔다. 그래서 게시판 태그가 하나도 맞지 않을 때만 새 태그 후보를 쓴다. "AI로 점검"의 추천 태그도 같은 규칙이다. 화면과 답에는 "새 태그"로 구분해 보여 준다. 새 태그 규칙을 칸 설명에만 적었을 때는 LLM이 그 칸을 비웠고, 시스템 지시에도 적자 5번 모두 채웠다.
+
+```mermaid
+flowchart TD
+    A["초안 title, body"]
+    B["suggest_tags와 같은 계산으로<br/>게시판 태그 최대 5개"]
+    X["embedding 오류로 멈춘다<br/>LLM은 부르지 않는다"]
+    C["LLM 구조화 출력<br/>추천 제목, 소제목, 새 태그 후보<br/>맞는 게시판 태그 목록을 함께 넘긴다"]
+    D["소제목 정리<br/>##, 번호, 문장인 칸을 뺀다"]
+    E{"소제목이 남았나"}
+    F{"맞는 게시판 태그가 있나"}
+    G["게시판 태그만 쓴다<br/>새 태그 후보는 버린다"]
+    H["새 태그 후보를 정리한다<br/>#과 공백 제거, 20자 이내, 3개까지<br/>대소문자만 다르면 게시판 이름으로"]
+    O(["추천 제목, 본문 구성, tags, new_tags"])
+    A --> B
+    B -- "embedding 실패" --> X
+    B --> C
+    C --> D
+    D --> E
+    E -- "아니오, 첫 번째" --> C
+    E -- "예, 또는 두 번째도 비었음" --> F
+    F -- 예 --> G
+    F -- 아니오 --> H
+    G --> O
+    H --> O
+```
 - **생성 tool을 재 본 결과:** 같은 입력을 여러 번 돌려 확인했다.
   - 요약: 글 3개를 3번씩, 9번 모두 성공했다. 재시도는 2번 있었고, 가장 오래 걸린 것이 8.7초다. 9번 모두 댓글 단 사람을 빠짐없이 넣었다. 하지만 같은 글의 `resolved`가 9번 중 3번 뒤집혔다.
   - 초안: 처음에는 다듬은 본문도 냈다. 그런데 6번 중 4번은 초안에 없는 이해("가벼운 문맥 교환을 수행한다고 이해했는데")나 요청을 더했거나, 원문의 인과를 바꿨다. 과제 표도 "제목, 본문 구조, 태그"까지라 본문을 뺐다.
@@ -359,10 +445,24 @@ npx @modelcontextprotocol/inspector uv --directory backend run python -m app.mcp
 
 Agent는 tool 함수를 직접 부르지 않고 MCP를 거친다. 통합 시나리오 4단계가 "Agent가 MCP tool로 관련 게시글 상세 정보를 가져온다"이기 때문이다.
 
-1. 실행이 시작되면 in-memory로 서버에 붙어 `tools/list`로 tool 목록과 schema를 받는다.
-2. 받은 schema를 LLM function calling 형식(`{"type": "function", "function": {name, description, parameters}}`)으로 바꿔 넘긴다. tool 정의를 Agent 쪽에 따로 적지 않는다.
-3. LLM이 tool을 고르면 `tools/call`로 부르고 실행 ID를 메타데이터에 싣는다.
-4. 결과가 `isError`면 오류 메시지를, 아니면 `structured_content`를 JSON으로 LLM에게 돌려준다.
+```mermaid
+sequenceDiagram
+    participant G as Agent 그래프
+    participant S as MCP 서버
+    participant L as LLM
+    G->>S: tools/list (in-memory MCP Client)
+    S-->>G: tool 이름, 설명, 입력 schema
+    Note over G: schema를 function calling 형식으로 바꾼다<br/>초안 tool은 title, body를 뺀다
+    loop decide와 act
+        G->>L: 유형별 tool 목록과 대화
+        L-->>G: 고른 tool과 인자
+        G->>S: tools/call, _meta에 board/run_id
+        Note over S: middleware가 입력, 출력, 오류, 걸린 시간을 기록
+        S-->>G: structured_content 또는 isError(오류 코드와 이유)
+    end
+```
+
+tool 정의를 Agent 쪽에 따로 적지 않는다. `tools/list`로 받은 schema를 function calling 형식(`{"type": "function", "function": {name, description, parameters}}`)으로 바꿀 뿐이다.
 
 Agent가 부르든 Claude Code가 부르든 같은 검증, 같은 오류 형식, 같은 로그 경로를 탄다.
 
@@ -386,9 +486,15 @@ Agent가 부르든 Claude Code가 부르든 같은 검증, 같은 오류 형식,
 
 LangGraph `StateGraph`로 노드 4개짜리 그래프를 직접 설계했다(`backend/app/agent.py`). tool은 MCP 서버에 in-memory MCP 클라이언트로 붙어 `tools/list`로 받고 `tools/call`로 부른다.
 
-```
-classify ──▶ decide ──(tool을 골랐다)──▶ act ──▶ decide …
-               └──(충분하다 / 한도 / 실패)──▶ finalize ──▶ 끝
+```mermaid
+flowchart TD
+    IN(["요청"]) --> CLS["classify<br/>화면이 정한 유형, 아니면 LLM 분류"]
+    CLS --> DEC{"decide"}
+    DEC -- "LLM이 tool을 고름<br/>첫 라운드는 반드시 고름" --> ACT["act<br/>호출마다 검사한 뒤 MCP tools/call"]
+    ACT --> DEC
+    DEC -- "LLM이 고르지 않음<br/>충분합니다" --> FIN["finalize<br/>최종 답변"]
+    DEC -- "5라운드, tool 10개, 남은 tool 없음,<br/>LLM 실패: LLM을 부르지 않고 알림" --> FIN
+    FIN --> OUT(["결과와 실행 기록"])
 ```
 
 | 과제의 처리 흐름 | 노드 |
@@ -441,17 +547,10 @@ tool을 한꺼번에 다 주면 LLM이 엉뚱한 것을 고르기 쉬워서 유�
 
 ### 3. decide: 작업 판단과 tool 선택
 
-LLM을 부르기 전에 멈출 조건부터 본다. 다음 중 하나라도 해당하면 LLM을 부르지 않고 알림을 남긴 채 finalize로 간다.
+위 그래프의 갈림길이 decide다. 멈출 조건(5라운드, 실행한 tool 10개, 남은 tool 없음)을 LLM을 부르기 전에 먼저 본다.
 
-- 라운드가 5번에 닿았다(최대 반복).
-- 실제로 실행한 tool이 10개에 닿았다.
-- 쓸 수 있는 tool이 모두 3번씩 쓰여 남은 것이 없다.
-
-멈추지 않으면 다음과 같이 한다.
-
-- 그 유형의 tool 중 3번 미만으로 쓴 것만 LLM에게 넘긴다(tool별 횟수 제한).
-- 첫 라운드는 `tool_choice="required"`로 tool 호출을 강제한다. 실행마다 tool을 한 번 이상 부른다는 과제 요구를 지키는 부분이고, Raon이 이 옵션을 지원하는 것을 확인했다. 둘째 라운드부터는 LLM이 더 부를지 답할지 정한다.
-- LLM이 tool을 고르지 않으면("충분합니다") finalize로 간다.
+- 그 유형의 tool 중 3번 미만으로 쓴 것만 LLM에게 넘긴다(tool별 횟수 제한). 모두 3번씩 쓰였으면 남은 tool이 없어 멈춘다.
+- 첫 라운드는 `tool_choice="required"`로 tool 호출을 강제한다. 실행마다 tool을 한 번 이상 부른다는 과제 요구를 지키는 부분이고, Raon이 이 옵션을 지원하는 것을 확인했다.
 - LLM 호출이 실패하면 한 번 다시 부르고, 그래도 실패하면 알림을 남기고 모은 정보로 답하러 간다.
 
 ### 4. act: tool 실행과 결과 확인
@@ -473,20 +572,25 @@ LLM을 부르기 전에 멈출 조건부터 본다. 다음 중 하나라도 해�
 
 대신 LLM이 초안과 다른 글로 중복 검사를 부를 수는 없다. 넣은 뒤의 인자로 아래 검사를 하므로, 같은 초안 tool을 다시 부르면 "같은 인자" 호출로 막힌다.
 
-LLM이 고른 호출마다 막을지 먼저 검사한다.
+LLM이 고른 호출 하나는 다음 순서로 처리한다.
 
-| 순서 | 검사 | 막을 때 LLM에게 돌려주는 말 |
-| --- | --- | --- |
-| 1 | 이 유형에서 쓸 수 없는 tool인가 | "이 요청 유형에서는 X를 쓸 수 없다. 쓸 수 있는 tool: …" |
-| 2 | 같은 tool을 같은 인자로 이미 불렀나 | "이미 같은 인자로 호출했다. 앞 결과를 써라." |
-| 3 | 이 tool을 이미 3번 불렀나 | "X는 한 실행에서 3번까지만 부를 수 있다." |
-| 4 | tool을 모두 합쳐 10번 불렀나 | "tool은 모두 10번까지만 부를 수 있다." |
+```mermaid
+flowchart TD
+    A["LLM이 고른 호출 하나"] --> B["초안 tool이면 title, body에<br/>코드가 초안을 넣는다"]
+    B --> K["막을 호출인지 검사<br/>1. 이 유형에서 쓸 수 없는 tool<br/>2. 같은 tool을 같은 인자로 이미 부름<br/>3. 이 tool을 이미 3번 부름<br/>4. tool을 모두 합쳐 10번 부름"]
+    K --> Q{"하나라도 해당하나"}
+    Q -- 예 --> X["차단<br/>MCP까지 가지 않고<br/>막은 이유를 tool 결과로 돌려준다"]
+    Q -- 아니오 --> M["MCP tools/call<br/>_meta에 실행 ID"]
+    M --> R{"isError인가"}
+    R -- 아니오 --> OK["structured_content를 JSON으로<br/>6,000자까지"]
+    R -- 예 --> ER["오류 코드와 이유를 그대로"]
+    X --> N(["다음 decide"])
+    OK --> N
+    ER --> N
+```
 
-- 막힌 호출은 MCP까지 가지 않고 실행 단계에 "차단"으로 남는다.
-- 막혀도 이유를 tool 결과로 돌려준다. OpenAI 형식은 LLM이 요청한 tool 호출마다 결과 메시지가 하나씩 있어야 대화가 이어지고, LLM이 이유를 읽고 다음 행동을 바꾸게 하려는 목적도 있다.
-- 통과한 호출은 MCP `tools/call`로 부르고 메타데이터에 실행 ID를 실어 `tool_calls` 로그와 묶는다.
-- 성공하면 `structured_content`를 JSON으로(6,000자까지), 실패하면 `[not_found] …` 같은 오류 메시지를 그대로 LLM에게 돌려준다. 실패 메시지를 본 LLM은 인자를 고쳐 다시 부르거나 다른 tool을 쓴다.
-- 그다음 다시 decide로 간다.
+- 막을 때 돌려주는 말은 "이미 같은 인자로 호출했다. 앞 결과를 써라."처럼 이유와 할 일을 담는다. OpenAI 형식은 LLM이 요청한 tool 호출마다 결과 메시지가 하나씩 있어야 대화가 이어진다. LLM이 이유를 읽고 다음 행동을 바꾸게 하려는 목적도 있다.
+- 실패 메시지(`[not_found] …`)를 본 LLM은 인자를 고쳐 다시 부르거나 다른 tool을 쓴다.
 
 ### 5. finalize: 최종 답변
 
@@ -498,15 +602,39 @@ LLM이 고른 호출마다 막을지 먼저 검사한다.
 
 **유형별 출력.**
 
-- 중복 글 확인("AI로 점검"): 구조화 출력(`DraftCheck`)으로 중복 근거, 중복 가능성, 관련 글, 제안 이유, 댓글을 달 글 ID, 개선된 제목, 추천 태그, 요약을 받아 화면 패널과 [적용] 버튼에 쓴다.
-  - 설명 칸(중복 근거, 제안 이유)에는 써야 할 내용을 칸 설명으로 적어 둔다. 예를 들어 중복 근거는 가장 비슷한 글 번호, 유사도, 같은 점과 다른 점을 써야 한다.
-  - 15자보다 짧거나, 관련 글을 들었는데 글 번호(`[#23]`, `#23`, `23번`)가 없으면 한 번 다시 부른다. "similar_posts", "새 글 금지" 같은 값이 6번 중 2번 들어간 것을 보고 넣은 규칙이다.
-  - 다시 불러도 짧거나 다시 부른 호출이 실패하면 앞의 결과를 그대로 쓴다. 결론 칸(댓글 대상, 제목, 태그)은 정상이기 때문이다.
-  - 추천 태그에 게시판 태그가 하나라도 있으면 그것만 남긴다. 하나도 없을 때만 LLM이 만든 새 태그를 남기고 `new_tags`로 표시해, 화면이 "새 태그"로 구분해 보여 준다.
-- 글쓰기 보조: `create_post_draft`가 성공했으면 최종 답변 LLM을 부르지 않는다. 코드가 tool 결과로 답을 만든다. 답에는 추천 제목, 본문 구성, 추천 태그가 들어가고, `detect_duplicate`를 불렀으면 유사도 0.73 이상인 비슷한 글 최대 3개도 들어간다. 새 태그는 "게시판에 맞는 태그가 없어 새 태그를 제안합니다. HPA(새 태그), …"처럼 표시한다.
-  - LLM이 이 결과를 옮겨 쓰게 했을 때는 초안에 없는 확인 거리("교착 가능성", "race condition")를 2번 모두 덧붙였다.
-  - `create_post_draft`가 실패했거나 불리지 않았으면 다른 유형처럼 LLM이 답한다.
-- 나머지 유형: 마크다운 본문이다.
+```mermaid
+flowchart TD
+    F(["finalize"])
+    T{"요청 유형"}
+    DC["LLM 구조화 출력 DraftCheck"]
+    TH{"설명 칸이 15자 미만이거나<br/>관련 글이 있는데 글 번호가 없나"}
+    DC2["한 번 다시 부른다<br/>그래도 같으면 앞 결과를 쓴다"]
+    CLN["tool 결과에 있는 글만 남긴다<br/>댓글 대상 글이 있으면 댓글, 없으면 새 글<br/>게시판 태그가 하나도 없을 때만 새 태그"]
+    WH["코드가 tool 결과로 답을 만든다<br/>LLM을 부르지 않는다"]
+    TX["LLM 마크다운 답변<br/>추론 강도 low"]
+    RE{"답이 비었거나 잘렸나"}
+    TX2["한 번 다시 부른다<br/>그래도 잘리면 알림을 붙인다"]
+    LK["글 번호 표기를 고치고<br/>tool 결과에 없는 인용은 지운다"]
+    AT["코드가 실행 기록으로 붙인다<br/>tools_used, failures, blocked, notes, references"]
+    F --> T
+    T -- "중복 글 확인" --> DC
+    DC --> TH
+    TH -- 예 --> DC2
+    TH -- 아니오 --> CLN
+    DC2 --> CLN
+    T -- "글쓰기 보조이고<br/>create_post_draft 성공" --> WH
+    T -- "그 밖의 유형" --> TX
+    TX --> RE
+    RE -- 예 --> TX2
+    RE -- 아니오 --> LK
+    TX2 --> LK
+    CLN --> AT
+    WH --> AT
+    LK --> AT
+```
+
+- **중복 글 확인:** `DraftCheck`의 칸(중복 근거, 중복 가능성, 관련 글, 제안 이유, 댓글을 달 글 ID, 개선된 제목, 추천 태그, 요약)이 화면 패널과 [적용] 버튼이 된다. 설명 칸에는 써야 할 내용(가장 비슷한 글 번호, 유사도, 같은 점과 다른 점)을 칸 설명으로 적어 둔다. 다시 부르는 규칙은 "similar_posts", "새 글 금지" 같은 값이 6번 중 2번 들어간 것을 보고 넣었다. 다시 불러도 같으면 앞 결과를 쓰는 것은 결론 칸(댓글 대상, 제목, 태그)이 정상이기 때문이다.
+- **글쓰기 보조:** 답에는 추천 제목, 본문 구성, 추천 태그와, `detect_duplicate`를 불렀으면 유사도 0.73 이상인 비슷한 글 최대 3개가 들어간다. LLM이 이 결과를 옮겨 쓰게 했을 때는 초안에 없는 확인 거리("교착 가능성", "race condition")를 2번 모두 덧붙여서 코드가 만들게 했다.
 
 **코드가 붙이는 것.** 과제 필수 항목이 LLM 출력에 따라 빠지지 않도록 다음은 LLM이 아니라 코드가 실행 기록(`calls`)으로 만든다.
 
@@ -522,17 +650,33 @@ LLM이 고른 호출마다 막을지 먼저 검사한다.
 
 - tool 결과에 나온 글 ID와 제목을 모아 두고, 답변의 "post 23", "글 5번", "[#글ID] 32" 같은 표기를 `[#23]`으로 고친다.
 - tool 결과에 없는 번호를 `[#ID]` 꼴로 인용하면 그 인용을 문장에서 지우고, 붙어 있던 쉼표와 빈 괄호도 정리한다. 링크만 풀면 `#32` 같은 글자가 남아 실제 글처럼 읽힌다.
-- "AI로 점검"의 관련 글과 댓글 대상 글도 tool 결과에 있는 것만 남기고, 제목은 실제 제목으로 바꾼다.
 - 새 글/댓글 제안은 LLM에게 따로 묻지 않는다. 댓글을 달 글 ID가 있으면 댓글, 없으면 새 글로 코드가 정한다. 결정 칸과 이유 칸을 따로 받았더니 이유에는 "댓글"을 쓰고 결정 칸에는 "새 글"을 넣는 일이 반복되어 이렇게 바꿨다. 바꾼 뒤 같은 입력 3번이 모두 일치했다.
 
 ### 6. 실행 로그와 스트리밍
 
-- 각 노드는 단계가 끝날 때마다 LangGraph의 `get_stream_writer()`로 이벤트를 낸다. 이벤트 종류는 started, classified, decided, tool_started, tool_finished, blocked, limit, final, error, cancelled다.
-- `run_agent`는 `graph.astream(stream_mode="custom")`으로 이벤트를 받아, `agent_runs.steps`에 덧붙여 저장하면서 호출자에게 바로 넘긴다. 중간에 끊겨도 거기까지의 단계가 남는다. 분류가 끝나면 유형을, 실행이 끝나면 상태, 최종 답변, 결과, 종료 시각을 기록한다.
-- 브라우저가 실행 도중 연결을 끊으면(페이지 이동, 다시 실행) 실행을 멈추고 `status="cancelled"`와 종료 시각, cancelled 단계를 남긴다. 그래프는 별도 작업에서 돌리고 이벤트는 큐로 받는다. MCP 클라이언트의 TaskGroup 안에서 `yield`하면 생성기를 중간에 닫을 때 취소 예외가 TaskGroup 예외로 감싸져 나와 기록을 남기지 못했기 때문이다.
-- `POST /api/agent/run`은 이벤트를 SSE(`text/event-stream`)로 보낸다. `EventSource`는 GET만 지원하므로 브라우저는 `fetch`의 스트림 읽기로 받는다.
-- 화면은 단계를 도착하는 대로 보여 주고, 끝나면 결과 아래로 접어 둔다.
-- 저장되는 이벤트와 화면이 받는 이벤트가 같아서 화면에서 본 것과 DB 기록이 일치한다. `GET /api/agent/runs/<id>`로 요청, 단계, 결과, MCP 호출 로그를 함께 볼 수 있다.
+```mermaid
+sequenceDiagram
+    participant B as 브라우저
+    participant R as run_agent
+    participant P as 그래프 작업
+    participant DB as agent_runs
+    B->>R: POST /api/agent/run (fetch 스트림 읽기)
+    R->>P: 별도 작업으로 그래프 실행
+    loop 단계마다
+        P->>R: 이벤트를 큐에 넣는다 (get_stream_writer)
+        R->>DB: steps에 덧붙여 저장
+        R-->>B: SSE 이벤트
+    end
+    R->>DB: 상태, 최종 답변, 결과, 종료 시각
+    opt 브라우저가 중간에 연결을 끊으면
+        R->>P: 작업 취소
+        R->>DB: status=cancelled와 cancelled 단계
+    end
+```
+
+- 이벤트 종류는 started, classified, decided, tool_started, tool_finished, blocked, limit, final, error, cancelled다. 저장하는 이벤트와 화면이 받는 이벤트가 같아서, 화면에서 본 것과 DB 기록이 일치한다. 중간에 끊겨도 거기까지의 단계가 남는다.
+- 그래프를 별도 작업에서 돌리고 이벤트를 큐로 받는 이유가 있다. MCP 클라이언트의 TaskGroup 안에서 `yield`하면, 생성기를 중간에 닫을 때 취소 예외가 TaskGroup 예외로 감싸져 나와 기록을 남기지 못했다.
+- `EventSource`는 GET만 지원하므로 브라우저는 `fetch`의 스트림 읽기로 받는다. `GET /api/agent/runs/<id>`로 요청, 단계, 결과, MCP 호출 로그를 함께 볼 수 있다.
 
 ### 7. 과제 필수 항목
 
@@ -645,10 +789,23 @@ LLM은 각본대로 답하는 가짜 모델로 바꾸고, tool은 진짜 MCP 서
 - **답변:** "프로세스와 스레드 차이를 설명한 글은 [#22]입니다." 이어서 주소 공간, 공유 자원, IPC, 전환 비용을 요약했다. 본문 중간에 `#` 없이 `[22]`로 쓴 곳이 한 번 있어 그 자리는 링크가 되지 않았다.
 
 **T4. 운영자 보조 (자유 요청, 실행 28)**
-- **tool:**
-  1. `search_posts(order_by="comments", limit=10)`로 댓글 많은 글 10개를 받았다.
-  2. 상위 6개([#75], [#62], [#56], [#52], [#83], [#80])를 `search_comments`에 넘겼다. `limit`을 주지 않아 기본값 30이 걸렸다. 그래서 댓글 42개 중 28개, 글 4개만 담겼고 [#56]과 [#52]가 빠졌다.
-  3. 결과의 `total`(42)이 담긴 댓글 수(28)보다 커서 잘린 것이 드러나 있었다. Agent는 10위인 [#32]를 따로 부르고, 빠진 [#56], [#52]도 다시 불렀다.
+- **tool:** 결과의 `total`(42)이 담긴 댓글 수(28)보다 커서 잘린 것이 드러나 있었다. Agent는 10위인 [#32]를 따로 부르고, 빠진 [#56], [#52]도 다시 불렀다.
+
+  ```mermaid
+  sequenceDiagram
+      participant L as LLM (decide)
+      participant T as MCP tool
+      L->>T: search_posts(order_by="comments", limit=10)
+      T-->>L: 댓글 많은 글 10개
+      L->>T: search_comments(post_ids=[75, 62, 56, 52, 83, 80])
+      T-->>L: total 42 중 28개만 담김 (limit 30에 걸려 56, 52 빠짐)
+      L->>T: search_comments(post_ids=[32]) 10위 글
+      T-->>L: 32번 글 댓글 5개
+      L->>T: search_comments(post_ids=[52, 56]) 빠진 글
+      T-->>L: 56, 52번 글 댓글 14개
+      Note over L: 충분합니다, finalize로
+  ```
+
 - **답변:** "논쟁이 심한 댓글은 다음 글에 있습니다."
   - [#32] git rebase vs merge: "student15가 'rebase가 정답'이라고 주장하자, student09는 … 초보 팀에 rebase를 강요하는 건 무책임하다고 답했습니다."
   - 이어서 "[#83](라이브 시연 vs 녹화)과 [#62](스레드 풀 vs 요청마다 스레드 생성)는 서로 다른 추천/주장이 있지만 거친 대립은 아니었습니다."
