@@ -460,11 +460,11 @@
   "input": {
    "request": "논쟁이 심한 댓글이 있는지 봐줘"
   },
-  "seconds": 9.1,
+  "seconds": 15.7,
   "output": [
    {
     "type": "started",
-    "run_id": 8,
+    "run_id": 28,
     "request": "논쟁이 심한 댓글이 있는지 봐줘",
     "elapsed_ms": 0
    },
@@ -474,12 +474,13 @@
     "label": "운영자 보조",
     "handled_as": "moderation",
     "by": "llm",
-    "reason": "사용자가 논쟁이 심한 댓글이 있는지 확인해 달라고 요청했으므로 'moderation' 유형으로 분류됩니다.",
+    "reason": "사용자가 논쟁이 심한 댓글이 있는지 확인해 달라고 요청함",
     "tools": [
      "search_posts",
+     "search_comments",
      "get_post"
     ],
-    "elapsed_ms": 907
+    "elapsed_ms": 811
    },
    {
     "type": "decided",
@@ -495,10 +496,11 @@
     ],
     "available": [
      "search_posts",
+     "search_comments",
      "get_post"
     ],
     "forced": true,
-    "elapsed_ms": 1528
+    "elapsed_ms": 1211
    },
    {
     "type": "tool_started",
@@ -507,7 +509,7 @@
      "limit": 10,
      "order_by": "comments"
     },
-    "elapsed_ms": 1540
+    "elapsed_ms": 1220
    },
    {
     "type": "tool_finished",
@@ -518,109 +520,173 @@
     },
     "ok": true,
     "error": null,
-    "duration_ms": 39,
+    "duration_ms": 33,
     "summary": "83개 중 10개: #75, #62, #56, #52, #83, #80, #68, #79",
-    "elapsed_ms": 1578
+    "elapsed_ms": 1254
    },
    {
     "type": "decided",
     "round": 2,
     "tool_calls": [
      {
-      "name": "get_post",
+      "name": "search_comments",
       "args": {
-       "post_id": 75
-      }
-     },
-     {
-      "name": "get_post",
-      "args": {
-       "post_id": 62
-      }
-     },
-     {
-      "name": "get_post",
-      "args": {
-       "post_id": 52
+       "post_ids": [
+        75,
+        62,
+        56,
+        52,
+        83,
+        80
+       ]
       }
      }
     ],
     "available": [
      "search_posts",
+     "search_comments",
      "get_post"
     ],
     "forced": false,
-    "elapsed_ms": 2102
+    "elapsed_ms": 1767
    },
    {
     "type": "tool_started",
-    "name": "get_post",
+    "name": "search_comments",
     "args": {
-     "post_id": 75
+     "post_ids": [
+      75,
+      62,
+      56,
+      52,
+      83,
+      80
+     ]
     },
-    "elapsed_ms": 2109
+    "elapsed_ms": 1777
    },
    {
     "type": "tool_finished",
-    "name": "get_post",
+    "name": "search_comments",
     "args": {
-     "post_id": 75
+     "post_ids": [
+      75,
+      62,
+      56,
+      52,
+      83,
+      80
+     ]
     },
     "ok": true,
     "error": null,
-    "duration_ms": 29,
-    "summary": "#75 RAG 답변 품질은 어떻게 평가하나요? (댓글 8개)",
-    "elapsed_ms": 2140
-   },
-   {
-    "type": "tool_started",
-    "name": "get_post",
-    "args": {
-     "post_id": 62
-    },
-    "elapsed_ms": 2168
-   },
-   {
-    "type": "tool_finished",
-    "name": "get_post",
-    "args": {
-     "post_id": 62
-    },
-    "ok": true,
-    "error": null,
-    "duration_ms": 42,
-    "summary": "#62 프록시 동시성: 스레드 풀 vs 요청마다 스레드 생성 (댓글 8개)",
-    "elapsed_ms": 2182
-   },
-   {
-    "type": "tool_started",
-    "name": "get_post",
-    "args": {
-     "post_id": 52
-    },
-    "elapsed_ms": 2189
-   },
-   {
-    "type": "tool_finished",
-    "name": "get_post",
-    "args": {
-     "post_id": 52
-    },
-    "ok": true,
-    "error": null,
-    "duration_ms": 18,
-    "summary": "#52 malloc lab explicit free list: LIFO 삽입 vs 주소순 삽입 (댓글 7개)",
-    "elapsed_ms": 2199
+    "duration_ms": 32,
+    "summary": "댓글 42개 중 28개: #83, #80, #75, #62",
+    "elapsed_ms": 1809
    },
    {
     "type": "decided",
     "round": 3,
-    "tool_calls": [],
+    "tool_calls": [
+     {
+      "name": "search_comments",
+      "args": {
+       "post_ids": [
+        32
+       ]
+      }
+     }
+    ],
     "available": [
-     "search_posts"
+     "search_posts",
+     "search_comments",
+     "get_post"
     ],
     "forced": false,
-    "elapsed_ms": 6530
+    "elapsed_ms": 6137
+   },
+   {
+    "type": "tool_started",
+    "name": "search_comments",
+    "args": {
+     "post_ids": [
+      32
+     ]
+    },
+    "elapsed_ms": 6146
+   },
+   {
+    "type": "tool_finished",
+    "name": "search_comments",
+    "args": {
+     "post_ids": [
+      32
+     ]
+    },
+    "ok": true,
+    "error": null,
+    "duration_ms": 22,
+    "summary": "댓글 5개 중 5개: #32",
+    "elapsed_ms": 6169
+   },
+   {
+    "type": "decided",
+    "round": 4,
+    "tool_calls": [
+     {
+      "name": "search_comments",
+      "args": {
+       "post_ids": [
+        52,
+        56
+       ]
+      }
+     }
+    ],
+    "available": [
+     "search_posts",
+     "search_comments",
+     "get_post"
+    ],
+    "forced": false,
+    "elapsed_ms": 7094
+   },
+   {
+    "type": "tool_started",
+    "name": "search_comments",
+    "args": {
+     "post_ids": [
+      52,
+      56
+     ]
+    },
+    "elapsed_ms": 7106
+   },
+   {
+    "type": "tool_finished",
+    "name": "search_comments",
+    "args": {
+     "post_ids": [
+      52,
+      56
+     ]
+    },
+    "ok": true,
+    "error": null,
+    "duration_ms": 22,
+    "summary": "댓글 14개 중 14개: #56, #52",
+    "elapsed_ms": 7129
+   },
+   {
+    "type": "decided",
+    "round": 5,
+    "tool_calls": [],
+    "available": [
+     "search_posts",
+     "get_post"
+    ],
+    "forced": false,
+    "elapsed_ms": 12695
    },
    {
     "type": "final",
@@ -628,16 +694,20 @@
      "request_type": "moderation",
      "label": "운영자 보조",
      "status": "completed",
-     "answer": "뚜렷하게 말투가 거친 댓글은 없었습니다.\n\n다만 의견 대립이 있는 게시물로 다음을 참고할 수 있습니다:\n\n- [#62] “프록시 동시성: 스레드 풀 vs 요청마다 스레드 생성” — student02는 요청마다 생성이 충분하다고 했고, student15는 수천 연결 시 스레드 스택·문맥 교환 비용 때문에 스레드 풀이 낫다고 반박했습니다.\n- [#52] “malloc lab explicit free list…” — student04는 LIFO로 결과가 좋았다고 하고, student22는 주소순이 util이 더 높았다고 답해 두 의견이 갈렸습니다.\n\n가장 논쟁적인 수준은 #62의 기술적 의견 차이 정도입니다.",
+     "answer": "논쟁이 심한 댓글은 다음 글에 있습니다.\n\n- [#32] 팀 프로젝트에서 git rebase vs merge, 뭘 쓰시나요?\n  - student15가 “rebase가 정답”이라고 주장하자, student09는 공유 브랜치에서 force push하면 팀 작업이 날아갈 수 있어 초보 팀에 rebase를 강요하는 건 무책임하다고 답했습니다.\n  - student15는 다시 “그건 rebase 잘못이 아니라 force push한 사람 잘못”이라고 반박했고, student09도 “실수하기 쉬운 도구를 고르는 것도 결정”이라며 응수해 의견이 맞서고 있습니다.\n\n그 외에 [#83](라이브 시연 vs 녹화)과 [#62](스레드 풀 vs 요청마다 스레드 생성)는 서로 다른 추천/주장이 있지만 거친 대립은 아니었습니다.",
      "draft_check": null,
      "references": [
       {
-       "post_id": 62,
-       "title": "프록시 동시성: 스레드 풀 vs 요청마다 스레드 생성"
+       "post_id": 32,
+       "title": "팀 프로젝트에서 git rebase vs merge, 뭘 쓰시나요?"
       },
       {
-       "post_id": 52,
-       "title": "malloc lab explicit free list: LIFO 삽입 vs 주소순 삽입"
+       "post_id": 83,
+       "title": "발표 때 라이브 시연 vs 녹화 영상, 뭐가 나을까요?"
+      },
+      {
+       "post_id": 62,
+       "title": "프록시 동시성: 스레드 풀 vs 요청마다 스레드 생성"
       }
      ],
      "tools_used": [
@@ -647,7 +717,7 @@
        "failed": 0
       },
       {
-       "tool": "get_post",
+       "tool": "search_comments",
        "calls": 3,
        "failed": 0
       }
@@ -655,9 +725,9 @@
      "failures": [],
      "blocked": [],
      "notes": [],
-     "rounds": 3
+     "rounds": 5
     },
-    "elapsed_ms": 9040
+    "elapsed_ms": 15693
    }
   ]
  },
@@ -666,11 +736,11 @@
   "input": {
    "request": "이번 주 많이 나온 주제를 알려줘"
   },
-  "seconds": 6.9,
+  "seconds": 4.9,
   "output": [
    {
     "type": "started",
-    "run_id": 9,
+    "run_id": 27,
     "request": "이번 주 많이 나온 주제를 알려줘",
     "elapsed_ms": 0
    },
@@ -680,70 +750,144 @@
     "label": "주간 리포트",
     "handled_as": "weekly_report",
     "by": "llm",
-    "reason": "이번 주에 많이 나온 주제를 알려 달라는 요청으로 주간 동향 보고 유형입니다.",
+    "reason": "특정 기간(이번 주)에 많이 나온 주제나 동향을 알려 달라는 요청입니다.",
     "tools": [
+     "tag_stats",
      "search_posts",
      "get_post"
     ],
-    "elapsed_ms": 755
+    "elapsed_ms": 611
    },
    {
     "type": "decided",
     "round": 1,
     "tool_calls": [
      {
-      "name": "search_posts",
+      "name": "tag_stats",
       "args": {
        "since": "2026-12-08",
-       "until": "2026-12-14",
-       "limit": 20,
-       "order_by": "recent"
+       "until": "2026-12-14"
       }
      }
     ],
     "available": [
+     "tag_stats",
      "search_posts",
      "get_post"
     ],
     "forced": true,
-    "elapsed_ms": 1577
+    "elapsed_ms": 1033
+   },
+   {
+    "type": "tool_started",
+    "name": "tag_stats",
+    "args": {
+     "since": "2026-12-08",
+     "until": "2026-12-14"
+    },
+    "elapsed_ms": 1041
+   },
+   {
+    "type": "tool_finished",
+    "name": "tag_stats",
+    "args": {
+     "since": "2026-12-08",
+     "until": "2026-12-14"
+    },
+    "ok": true,
+    "error": null,
+    "duration_ms": 35,
+    "summary": "글 19개: LLM 8, 정글생활 5, RAG 4, Agent 4, 협업 3, 프롬프트 3",
+    "elapsed_ms": 1077
+   },
+   {
+    "type": "decided",
+    "round": 2,
+    "tool_calls": [
+     {
+      "name": "search_posts",
+      "args": {
+       "since": "2026-12-08",
+       "tag": "LLM",
+       "until": "2026-12-14"
+      }
+     },
+     {
+      "name": "search_posts",
+      "args": {
+       "since": "2026-12-08",
+       "tag": "정글생활",
+       "until": "2026-12-14"
+      }
+     }
+    ],
+    "available": [
+     "tag_stats",
+     "search_posts",
+     "get_post"
+    ],
+    "forced": false,
+    "elapsed_ms": 2269
    },
    {
     "type": "tool_started",
     "name": "search_posts",
     "args": {
      "since": "2026-12-08",
-     "until": "2026-12-14",
-     "limit": 20,
-     "order_by": "recent"
+     "tag": "LLM",
+     "until": "2026-12-14"
     },
-    "elapsed_ms": 1588
+    "elapsed_ms": 2279
    },
    {
     "type": "tool_finished",
     "name": "search_posts",
     "args": {
      "since": "2026-12-08",
-     "until": "2026-12-14",
-     "limit": 20,
-     "order_by": "recent"
+     "tag": "LLM",
+     "until": "2026-12-14"
     },
     "ok": true,
     "error": null,
-    "duration_ms": 38,
-    "summary": "19개 중 19개: #83, #82, #81, #80, #79, #78, #77, #76",
-    "elapsed_ms": 1626
+    "duration_ms": 28,
+    "summary": "8개 중 8개: #82, #79, #75, #39, #73, #38, #72, #37",
+    "elapsed_ms": 2311
+   },
+   {
+    "type": "tool_started",
+    "name": "search_posts",
+    "args": {
+     "since": "2026-12-08",
+     "tag": "정글생활",
+     "until": "2026-12-14"
+    },
+    "elapsed_ms": 2321
+   },
+   {
+    "type": "tool_finished",
+    "name": "search_posts",
+    "args": {
+     "since": "2026-12-08",
+     "tag": "정글생활",
+     "until": "2026-12-14"
+    },
+    "ok": true,
+    "error": null,
+    "duration_ms": 23,
+    "summary": "5개 중 5개: #83, #80, #43, #42, #41",
+    "elapsed_ms": 2331
    },
    {
     "type": "decided",
-    "round": 2,
+    "round": 3,
     "tool_calls": [],
     "available": [
+     "tag_stats",
      "search_posts",
      "get_post"
     ],
     "forced": false,
-    "elapsed_ms": 4648
+    "elapsed_ms": 3703
    },
    {
     "type": "final",
@@ -751,7 +895,7 @@
      "request_type": "weekly_report",
      "label": "주간 리포트",
      "status": "completed",
-     "answer": "2026-12-08 ~ 2026-12-14\n\n1. LLM/프롬프트·비용 고민: [#82], [#73], [#72]\n2. Agent 동작 문제: [#79], [#39], [#37]\n3. RAG/임베딩 관련 내용: [#75], [#40], [#74]\n4. PostgreSQL/DB 성능·트랜잭션: [#78], [#77]\n5. 발표 공지·팀원 모집: [#76], [#80]",
+     "answer": "2026-12-08 ~ 2026-12-14 기간의 글 수는 19개입니다.\n\n- **LLM** (8건): 대표 글 [#82], [#79]\n- **정글생활** (5건): 대표 글 [#83], [#80]\n- **RAG** (4건): 대표 글 [#75]\n- **Agent** (4건): 대표 글 [#39]",
      "draft_check": null,
      "references": [
       {
@@ -759,67 +903,44 @@
        "title": "LLM 비용을 줄이려면 프롬프트를 어떻게 줄여야 할까요?"
       },
       {
-       "post_id": 73,
-       "title": "LLM 구조화 출력(JSON)이 가끔 깨져서 파싱 에러가 나요"
-      },
-      {
-       "post_id": 72,
-       "title": "function calling에서 tool 설명을 어떻게 써야 LLM이 잘 고르나요?"
-      },
-      {
        "post_id": 79,
        "title": "Agent가 같은 tool을 계속 부르는 문제"
       },
       {
-       "post_id": 39,
-       "title": "Agent 루프, LangGraph를 쓸까요 while 문으로 직접 짤까요?"
+       "post_id": 83,
+       "title": "발표 때 라이브 시연 vs 녹화 영상, 뭐가 나을까요?"
       },
       {
-       "post_id": 37,
-       "title": "MCP가 정확히 뭔가요? function calling이랑 뭐가 다르죠?"
+       "post_id": 80,
+       "title": "나만무 팀원 구합니다 (웹 + AI)"
       },
       {
        "post_id": 75,
        "title": "RAG 답변 품질은 어떻게 평가하나요?"
       },
       {
-       "post_id": 40,
-       "title": "pgvector에서 코사인 거리, 내적, L2 중 뭘 써야 하나요?"
-      },
-      {
-       "post_id": 74,
-       "title": "embedding API 429 에러 해결 후기 (무료 한도)"
-      },
-      {
-       "post_id": 78,
-       "title": "EXPLAIN ANALYZE로 느린 쿼리 찾은 후기"
-      },
-      {
-       "post_id": 77,
-       "title": "PostgreSQL 트랜잭션 격리 수준, READ COMMITTED면 충분한가요?"
-      },
-      {
-       "post_id": 76,
-       "title": "[공지] AI 주차 최종 발표 안내 (12/16)"
-      },
-      {
-       "post_id": 80,
-       "title": "나만무 팀원 구합니다 (웹 + AI)"
+       "post_id": 39,
+       "title": "Agent 루프, LangGraph를 쓸까요 while 문으로 직접 짤까요?"
       }
      ],
      "tools_used": [
       {
-       "tool": "search_posts",
+       "tool": "tag_stats",
        "calls": 1,
+       "failed": 0
+      },
+      {
+       "tool": "search_posts",
+       "calls": 2,
        "failed": 0
       }
      ],
      "failures": [],
      "blocked": [],
      "notes": [],
-     "rounds": 2
+     "rounds": 3
     },
-    "elapsed_ms": 6900
+    "elapsed_ms": 4848
    }
   ]
  }
