@@ -227,22 +227,81 @@ Raon은 temperature가 1.0으로 고정이라 질문마다 세 번씩 돌렸다.
 | 글 저장이 잦아짐 (동시 저장 많음) | FastAPI `BackgroundTasks`, 실패하면 로그만 | 서버가 재시작되면 작업이 사라지므로 작업 큐(재시도, 실패 기록)로 옮기고, 색인이 빠진 글을 찾아 다시 만드는 점검 작업을 둔다 |
 | 태그, 기간 같은 조건이 붙은 질문이 많아짐 | 리트리버에 필터 없음 | 리트리버에 태그·기간 필터 인자를 더한다. 지금은 Agent가 `search_posts`로 조건 검색을 따로 한다 |
 
-## MCP tool 목록
+## MCP 구현 방식
 
-공식 Python SDK(`mcp`)로 만든 MCP 서버다(`backend/app/mcp_server.py`). tool은 DB 조회와 벡터 검색만 하고 LLM은 부르지 않는다. 요약이나 제목 개선은 Agent가 tool 결과를 보고 한다.
+게시판 기능을 tool 5개로 내놓는 MCP 서버 하나를 만들고(`backend/app/mcp_server.py`), Agent, 테스트, 외부 클라이언트가 모두 이 서버에 MCP 규격으로 붙는다.
 
-| tool | 입력 | 결과 |
+```
+                   ┌───────────── MCP 서버 (jungle-board) ─────────────┐
+Agent ──in-memory──▶│ middleware: 모든 tools/call → tool_calls 테이블   │
+테스트 ─in-memory──▶│ 입력 검증 (SDK, Field 제약)                      │──▶ PostgreSQL (posts, chunks)
+Claude Code ─stdio─▶│ tool 5개: search_posts, get_post, rag_search,    │──▶ Gemini embedding
+mcp_demo ───stdio──▶│           detect_duplicate, suggest_tags         │
+                   └──────────────────────────────────────────────────┘
+```
+
+### 1. tool 정의
+
+공식 Python SDK(`mcp`)의 `MCPServer`로 서버를 만들고, 함수에 `@mcp.tool()`을 붙여 tool로 등록한다.
+
+```python
+@mcp.tool()
+def get_post(post_id: Annotated[int, Field(ge=1, description="게시글 ID")]) -> PostDetail:
+    """게시글 하나의 제목, 본문, 태그, 작성자, 작성일과 댓글 전체를 돌려준다."""
+```
+
+| 함수의 부분 | MCP에서 쓰이는 곳 |
+| --- | --- |
+| 함수 이름 | tool 이름 |
+| docstring | tool 설명. LLM이 어떤 tool을 쓸지 고를 때 읽는다 |
+| 인자 타입과 `Field` 제약 | 입력 JSON schema (예: `{"type": "integer", "minimum": 1}`) |
+| 반환 타입(Pydantic 모델) | 출력 schema. 결과는 `structured_content`로 나간다 |
+
+FastAPI가 Pydantic 타입으로 요청을 검증하고 문서를 만드는 것과 같은 방식이라, tool의 입력, 출력, 설명이 코드 한 곳에만 있다.
+
+### 2. tool 목록
+
+| tool | 입력 | 결과 | 구현 핵심 |
+| --- | --- | --- | --- |
+| `search_posts` | `keyword`, `tag`, `since`, `until`(YYYY-MM-DD), `limit`(1~20) | 조건에 맞는 글 수와 최신순 글 목록(제목, 태그, 댓글 수, 키워드 주변 snippet) | 키워드는 제목·본문·태그 ILIKE 부분 일치이고 `%`, `_`는 글자 그대로 찾는다. 기간은 한국 시간 날짜이고 `until`은 그날 끝까지다 |
+| `get_post` | `post_id`(1 이상) | 글의 제목, 본문, 태그, 작성자, 작성일, 댓글 전체 | 없는 글이면 `[not_found]` |
+| `rag_search` | `question`, `limit`(1~10) | 질문과 의미가 가까운 글과 원문 조각(chunk), 유사도 | 질문 형식으로 embedding해 RAG 리트리버를 쓴다. 1등 유사도가 `RAG_MIN_SIMILARITY`(0.60)보다 낮으면 `below_threshold: true` |
+| `detect_duplicate` | 초안 `title`, `body`, `limit`(1~10) | 중복 가능성 `high`/`possible`/`low`, 1등 유사도, 비슷한 글 목록(유사도, 가장 비슷한 부분) | 초안을 문서 형식으로 embedding한다. 1등 유사도 0.85 이상이면 high, 0.73 이상이면 possible |
+| `suggest_tags` | 초안 `title`, `body`, `limit`(1~10) | 게시판에 있는 태그 중 추천 태그와 점수, 근거(초안에 나왔는지, 어느 비슷한 글에 달렸는지) | 유사도 0.73 이상인 비슷한 글에 달린 태그의 유사도 합에, 초안에 태그 이름이 나오면 1을 더한다. 영문 태그는 낱말 경계로(TCP 안의 C는 세지 않음), 한글 태그는 띄어쓰기를 무시하고 찾는다 |
+
+- **tool 안에서 LLM을 부르지 않는다.** tool은 DB 조회와 벡터 검색만 하고, 요약이나 제목 개선은 Agent의 LLM이 tool 결과를 보고 한다. 같은 입력이면 같은 결과가 나와 테스트하기 쉽고, LLM의 반복 출력이나 시간 초과가 tool 안으로 들어오지 않는다. `suggest_tags`가 기존 태그 안에서만 고르므로 같은 뜻의 태그가 흩어지지 않는다.
+- **과제 표의 tool 중 만들지 않은 것:** `summarize_thread`, `create_post_draft`는 Agent가 `get_post` 결과로 직접 요약하고 초안을 다듬는 것으로 대신했다.
+- **중복 판정 기준의 근거:** 초안 22개로 잰 실험(`backend/experiments/duplicate/results.md`)에서 같은 질문은 0.872 이상, 주제만 같은 글은 0.740~0.835, 무관한 글은 0.716 이하였다. 두 기준은 묶음 사이 간격의 가운데다. seed를 83개로 늘린 뒤 다시 재도 같은 분포였다. 간격이 0.02~0.04로 좁아서 level은 참고용이고, 최종 판단은 Agent가 비슷한 글 목록을 보고 한다.
+
+### 3. 입력 검증, 오류 응답, 호출 로그
+
+**입력 검증.** `post_id`는 1 이상, `limit`은 1~20, 제목은 1~200자, 날짜는 `YYYY-MM-DD` 같은 제약을 `Field`로 적었다. SDK가 함수를 부르기 전에 이 제약으로 검사해서, `post_id=0`이나 `"abc"`는 함수까지 오지 않고 거절된다. 타입으로 표현할 수 없는 규칙(`since`가 `until`보다 늦음)은 함수 안에서 `[invalid_input]`으로 거절한다.
+
+**오류 응답.** MCP 표준 `isError` 결과를 쓴다. 함수가 `ToolError("[코드] 이유")`를 올리면 호출은 예외로 끝나지 않고 `isError=true`와 메시지를 담은 정상 응답이 된다. 실패 이유를 LLM이 읽고 인자를 고치거나 최종 답변에 반영할 수 있게 하려는 것이다.
+
+| 코드 | 언제 |
+| --- | --- |
+| `not_found` | 없는 글 ID (예: `[not_found] 게시글 9999이(가) 없습니다.`) |
+| `invalid_input` | 타입은 맞지만 규칙이 틀림 (기간 역전) |
+| `embedding_quota` | embedding 하루 한도를 다 씀 |
+| `embedding_unavailable` | embedding API 호출 실패 (네트워크 등) |
+
+예상하지 못한 예외는 SDK가 "Error executing tool …"로만 돌려주고, 자세한 내용은 서버 로그에 남는다. 내부 정보를 밖에 내보내지 않기 위한 SDK의 동작이다.
+
+**호출 로그.** SDK의 middleware(서버로 들어오는 모든 메시지를 감싸는 함수)로 남긴다. `tools/call`만 골라 tool 이름, 입력, 출력 또는 오류, 걸린 시간을 `tool_calls` 테이블에 저장한다. Agent가 호출 메타데이터(`_meta`)에 `board/run_id`를 실어 보내면 실행 ID도 함께 저장되어 그 Agent 실행 기록과 묶인다.
+
+- tool 함수마다 로그 코드를 넣지 않고 middleware를 쓴 이유는, middleware가 입력 검증보다 바깥에서 돌아 검증에 실패한 호출과 없는 tool을 부른 호출까지 빠짐없이 남기기 때문이다.
+- 로그 저장이 실패해도 tool 결과는 정상으로 돌려준다.
+
+### 4. 연결 방식
+
+| 방식 | 쓰는 곳 | 동작 |
 | --- | --- | --- |
-| `search_posts` | `keyword`, `tag`, `since`, `until`(YYYY-MM-DD, 한국 시간), `limit`(1~20) | 조건에 맞는 글 수와 최신순 글 목록(제목, 태그, 댓글 수, 키워드 주변 snippet). 키워드는 제목·본문·태그 부분 일치 |
-| `get_post` | `post_id`(1 이상) | 글의 제목, 본문, 태그, 작성자, 작성일, 댓글 전체 |
-| `rag_search` | `question`, `limit`(1~10) | 질문과 의미가 가까운 글과 원문 조각(chunk), 유사도. 1등 유사도가 `RAG_MIN_SIMILARITY`보다 낮으면 `below_threshold: true` |
-| `detect_duplicate` | 초안 `title`, `body`, `limit`(1~10) | 중복 가능성 `high`/`possible`/`low`, 1등 유사도, 비슷한 글 목록(유사도, 가장 비슷한 부분) |
-| `suggest_tags` | 초안 `title`, `body`, `limit`(1~10) | 게시판에 있는 태그 중 추천 태그와 점수, 근거(초안에 나왔는지, 어느 비슷한 글에 달렸는지) |
+| in-memory | Agent, 테스트 | `async with Client(mcp) as client`로 같은 프로세스 안에서 붙는다. 네트워크나 하위 프로세스 없이 MCP 메시지(`tools/list`, `tools/call`)를 그대로 주고받는다 |
+| stdio | Claude Code, MCP Inspector, `app.mcp_demo` | `python -m app.mcp_server`로 서버를 하위 프로세스로 띄우고 표준 입출력으로 대화한다 |
 
-- **입력 검증:** 인자의 타입과 범위가 tool의 JSON schema가 되고, SDK가 함수를 부르기 전에 검사한다.
-- **오류 응답:** MCP 표준 `isError` 결과로 `[코드] 이유`를 돌려준다. 코드는 `not_found`, `invalid_input`, `embedding_quota`, `embedding_unavailable`이다. 예: `[not_found] 게시글 9999이(가) 없습니다.`
-- **호출 로그:** 모든 호출(검증 실패 포함)을 `tool_calls` 테이블에 입력, 출력, 오류, 걸린 시간과 함께 남긴다. Agent가 부르면 `run_id`로 실행 기록과 묶인다.
-- **중복 판정 기준:** 1등 유사도 0.85 이상이면 high, 0.73 이상이면 possible이다. 초안 22개로 잰 실험(`backend/experiments/duplicate/results.md`)에서 같은 질문은 0.872 이상, 주제만 같은 글은 0.740~0.835, 무관한 글은 0.716 이하였다.
+- HTTP(`/mcp`)는 만들지 않았다. FastAPI의 실행 수명에 MCP 세션 관리자를 엮어야 하는데 이 경로로 붙을 클라이언트가 없었다.
+- stdio에서는 stdout이 MCP 통신 통로라 서버가 stdout에 무언가를 찍으면 메시지가 깨진다. 그래서 embedding 재시도 안내와 서버 로그는 stderr로 보낸다.
 
 외부 MCP 클라이언트에 연결하는 방법(저장소 루트에서 실행):
 
@@ -252,6 +311,33 @@ claude mcp add jungle-board -- uv --directory "$PWD/backend" run python -m app.m
 # MCP Inspector (브라우저에서 tool을 직접 호출)
 npx @modelcontextprotocol/inspector uv --directory backend run python -m app.mcp_server
 ```
+
+### 5. Agent와의 연결
+
+Agent는 tool 함수를 직접 부르지 않고 MCP를 거친다. 통합 시나리오 4단계가 "Agent가 MCP tool로 관련 게시글 상세 정보를 가져온다"이기 때문이다.
+
+1. 실행이 시작되면 in-memory로 서버에 붙어 `tools/list`로 tool 목록과 schema를 받는다.
+2. 받은 schema를 LLM function calling 형식(`{"type": "function", "function": {name, description, parameters}}`)으로 바꿔 넘긴다. tool 정의를 Agent 쪽에 따로 적지 않는다.
+3. LLM이 tool을 고르면 `tools/call`로 부르고 실행 ID를 메타데이터에 싣는다.
+4. 결과가 `isError`면 오류 메시지를, 아니면 `structured_content`를 JSON으로 LLM에게 돌려준다.
+
+Agent가 부르든 Claude Code가 부르든 같은 검증, 같은 오류 형식, 같은 로그 경로를 탄다.
+
+### 6. 확인 방법
+
+- **테스트 22개** (`backend/tests/test_mcp_server.py`): in-memory 클라이언트로 실제 MCP 메시지를 보낸다. tool 목록과 schema 제약, 정상 결과, `not_found`, 검증 실패, 없는 tool, 실행 ID 저장, 검색 조건(대소문자, 한국 시간 자정 경계, `%` 이스케이프), 중복 판정 경계값, embedding 오류 두 종류, 태그 점수 계산을 확인한다. 코드를 일부러 망가뜨린 경우 5가지(이스케이프 제거, 기간을 UTC로, middleware 제거, 태그 경계 제거, 유사도 거르기 제거)를 모두 잡는 것도 확인했다.
+- **stdio 데모:** `cd backend && uv run python -m app.mcp_demo`가 서버를 하위 프로세스로 띄워 tool 목록을 받고, tool마다 정상 호출과 오류 응답 예시(없는 글, `limit=100`)를 부른다.
+
+### 7. 지금의 판단과, 조건이 바뀌면 바꿀 것
+
+| 바뀌는 조건 | 지금 | 바꿀 것 |
+| --- | --- | --- |
+| 원격 클라이언트가 붙어야 함 | stdio, in-memory만 | Streamable HTTP로 FastAPI에 붙이고 인증과 허용 주소(host) 설정을 더한다 |
+| SDK 버전을 올림 | middleware로 호출 로그 | SDK 문서가 middleware를 아직 바뀔 수 있는 기능으로 표시한다. 버전을 올리면 로그 테스트부터 확인하고, 필요하면 tool 호출을 가로채는 확장 지점으로 옮긴다 |
+| tool이 많아짐 | Agent가 요청 유형별로 쓸 tool을 골라 넘김 | 설명이 겹치는 tool을 정리하고 유형별 목록을 더 좁힌다. LLM은 설명이 비슷한 tool끼리 헷갈린다 |
+| tool 안에서 생성이 필요해짐 (요약 tool 등) | tool은 LLM을 부르지 않음 | 외부 클라이언트가 Agent 없이 요약을 원하면 `summarize_thread`를 더하되, LLM 실패를 `isError`로 돌려주고 시간 제한을 tool 안에 둔다 |
+| 동시 사용자가 많아짐 | 동기 tool 함수와 요청마다 DB 세션 (SDK가 스레드에서 실행) | 비동기 DB 드라이버로 바꾸거나 연결 풀 크기를 조정한다 |
+| embedding 모델이나 데이터가 바뀜 | 중복 기준 0.85, 0.73 | `experiments/duplicate`를 다시 돌려 기준을 다시 정한다 |
 
 ## Agent 처리 흐름
 
