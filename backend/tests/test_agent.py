@@ -1,6 +1,8 @@
 """Agent 테스트. LLM은 각본대로 답하는 가짜를 쓰고, tool은 진짜 MCP 서버(in-memory)와 테스트 DB를 쓴다."""
 
+import asyncio
 import json
+from contextlib import aclosing
 from typing import Any
 
 import pytest
@@ -457,3 +459,60 @@ async def test_draft_check_references_include_related_and_comment_target(client)
     result = final(await run("점검", chat, request_type="duplicate_check"))
 
     assert result["references"] == [{"post_id": real, "title": "문맥 교환 비용이 궁금합니다"}]
+
+
+# ---------- 연결이 끊긴 실행 ----------
+
+
+async def test_run_cancelled_mid_tool_loop_is_recorded_as_cancelled(client):
+    post_id = add_post()
+    chat = ScriptedChat([calls(("get_post", {"post_id": post_id}))])
+    events: list[dict] = []
+    decided = asyncio.Event()
+
+    async def consume():  # 라우터와 같이 aclosing으로 받는다
+        async with aclosing(run_agent("댓글 정리", request_type="comment_summary", chat=chat)) as agent_events:
+            async for event in agent_events:
+                events.append(event)
+                if event["type"] == "decided":
+                    decided.set()
+                    await asyncio.sleep(10)  # 다음 이벤트를 받기 전에 연결이 끊긴다
+
+    task = asyncio.create_task(consume())
+    await decided.wait()
+    task.cancel()  # Starlette는 연결이 끊긴 응답 작업을 취소한다
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    saved, _ = stored_run(events[0]["run_id"])
+    assert saved.status == "cancelled" and saved.finished_at
+    assert [s["type"] for s in saved.steps] == ["started", "classified", "decided", "cancelled"]
+
+
+async def test_generator_closed_at_yield_is_recorded_as_cancelled(client):
+    post_id = add_post()
+    chat = ScriptedChat([calls(("get_post", {"post_id": post_id}))])
+    gen = run_agent("댓글 정리", request_type="comment_summary", chat=chat)
+    started = await anext(gen)
+
+    await gen.aclose()  # 응답이 이벤트를 보내는 사이에 끊기면 생성기가 닫힌다. 예외 없이 닫혀야 한다
+
+    saved, _ = stored_run(started["run_id"])
+    assert saved.status == "cancelled" and saved.finished_at
+    assert saved.steps[-1]["type"] == "cancelled"
+
+
+async def test_closing_after_final_keeps_completed_status(client):
+    post_id = add_post()
+    chat = ScriptedChat([calls(("get_post", {"post_id": post_id}))])
+    gen = run_agent("댓글 정리", request_type="comment_summary", chat=chat)
+    events = []
+    async for event in gen:
+        events.append(event)
+        if event["type"] == "final":
+            break  # 최종 답변을 받은 뒤 연결이 끊긴다
+    await gen.aclose()
+
+    saved, _ = stored_run(events[0]["run_id"])
+    assert saved.status == "completed"
+    assert saved.steps[-1]["type"] == "final"

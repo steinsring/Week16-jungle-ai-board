@@ -9,8 +9,10 @@
 - finalize: 모은 결과로 최종 답변을 만든다. 사용한 tool, 실패, 한도 알림은 코드가 실행 기록에서 붙인다.
 
 각 단계는 이벤트로 나가고(LangGraph custom stream), run_agent가 받아 agent_runs.steps에 쌓으면서 호출자에게 넘긴다.
+호출자가 중간에 그만 받으면(브라우저 연결이 끊김) 실행을 멈추고 cancelled로 기록한다.
 """
 
+import asyncio
 import json
 import logging
 import re
@@ -563,14 +565,17 @@ async def run_agent(
 
     started = time.perf_counter()
     steps: list[dict[str, Any]] = []
+    finished = False  # final이나 error를 기록했다
 
     def record(event: dict[str, Any]) -> dict[str, Any]:
+        nonlocal finished
         event = {**event, "elapsed_ms": round((time.perf_counter() - started) * 1000)}
         steps.append(event)
         values: dict[str, Any] = {"steps": steps}
         if event["type"] == "classified":
             values["request_type"] = event["handled_as"]
         if event["type"] in ("final", "error"):
+            finished = True
             result = event.get("result")
             values |= {
                 "status": result["status"] if result else "failed",
@@ -578,20 +583,44 @@ async def run_agent(
                 "result": result,
                 "finished_at": func.now(),
             }
+        if event["type"] == "cancelled":
+            values |= {"status": "cancelled", "finished_at": func.now()}
         with SessionLocal() as db:
             db.execute(update(AgentRun).where(AgentRun.id == run_id).values(**values))
             db.commit()
         return event
 
-    yield record({"type": "started", "run_id": run_id, "request": request})
+    # 그래프는 따로 띄운 작업에서 돌리고 이벤트는 큐로 받는다. MCP Client의 TaskGroup 안에서 yield하면
+    # 호출자가 중간에 생성기를 닫을 때 GeneratorExit가 TaskGroup 예외로 감싸져 나오기 때문이다.
+    queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+
+    async def produce() -> None:
+        try:
+            async with Client(mcp_server.mcp) as client:
+                tool_specs = {t.name: openai_tool(t) for t in (await client.list_tools()).tools}
+                final_chat = None if chat else get_chat_model(reasoning_effort=settings.agent_final_reasoning_effort)
+                graph = build_graph(client, tool_specs, run_id, chat or get_chat_model(), final_chat)
+                initial: AgentState = {"request": request, "requested_type": request_type}
+                async for part in graph.astream(initial, stream_mode="custom", version="v2"):
+                    queue.put_nowait(record(part["data"]))
+        except Exception as e:
+            logger.exception("Agent 실행 실패 (run %d)", run_id)
+            queue.put_nowait(record({"type": "error", "message": f"Agent 실행 중 오류가 났습니다({type(e).__name__})."}))
+        finally:
+            queue.put_nowait(None)  # 끝 표시
+
+    queue.put_nowait(record({"type": "started", "run_id": run_id, "request": request}))
+    task = asyncio.create_task(produce())
     try:
-        async with Client(mcp_server.mcp) as client:
-            tool_specs = {t.name: openai_tool(t) for t in (await client.list_tools()).tools}
-            final_chat = None if chat else get_chat_model(reasoning_effort=settings.agent_final_reasoning_effort)
-            graph = build_graph(client, tool_specs, run_id, chat or get_chat_model(), final_chat)
-            initial: AgentState = {"request": request, "requested_type": request_type}
-            async for part in graph.astream(initial, stream_mode="custom", version="v2"):
-                yield record(part["data"])
-    except Exception as e:
-        logger.exception("Agent 실행 실패 (run %d)", run_id)
-        yield record({"type": "error", "message": f"Agent 실행 중 오류가 났습니다({type(e).__name__})."})
+        while (event := await queue.get()) is not None:
+            yield event
+        await task
+    finally:  # 끝까지 받지 않고 나간 경우: 작업이 취소됐거나(CancelledError) 생성기가 닫혔다(GeneratorExit)
+        if not task.done():
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+        if not finished:
+            record({"type": "cancelled", "message": "연결이 끊겨 실행을 멈췄습니다."})

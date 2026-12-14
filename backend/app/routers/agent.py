@@ -1,4 +1,5 @@
 import json
+from contextlib import aclosing
 from collections.abc import AsyncIterator
 from typing import Annotated
 
@@ -26,8 +27,10 @@ async def run(req: AgentRunRequest) -> StreamingResponse:
     """
 
     async def events() -> AsyncIterator[str]:
-        async for event in run_agent(req.request, request_type=req.request_type):
-            yield f"data: {json.dumps(event, ensure_ascii=False, default=str)}\n\n"
+        # 연결이 끊겨 이 응답 작업이 취소되면 aclosing이 run_agent를 바로 닫는다. 닫힌 run_agent는 실행을 멈추고 cancelled로 기록한다
+        async with aclosing(run_agent(req.request, request_type=req.request_type)) as agent_events:
+            async for event in agent_events:
+                yield f"data: {json.dumps(event, ensure_ascii=False, default=str)}\n\n"
 
     return StreamingResponse(
         events(),

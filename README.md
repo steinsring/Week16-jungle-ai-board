@@ -451,8 +451,9 @@ LLM이 고른 호출마다 막을지 먼저 검사한다.
 
 ### 6. 실행 로그와 스트리밍
 
-- 각 노드는 단계가 끝날 때마다 LangGraph의 `get_stream_writer()`로 이벤트를 낸다. 이벤트 종류는 started, classified, decided, tool_started, tool_finished, blocked, limit, final, error다.
+- 각 노드는 단계가 끝날 때마다 LangGraph의 `get_stream_writer()`로 이벤트를 낸다. 이벤트 종류는 started, classified, decided, tool_started, tool_finished, blocked, limit, final, error, cancelled다.
 - `run_agent`는 `graph.astream(stream_mode="custom")`으로 이벤트를 받아, `agent_runs.steps`에 덧붙여 저장하면서 호출자에게 바로 넘긴다. 중간에 끊겨도 거기까지의 단계가 남는다. 분류가 끝나면 유형을, 실행이 끝나면 상태, 최종 답변, 결과, 종료 시각을 기록한다.
+- 브라우저가 실행 도중 연결을 끊으면(페이지 이동, 다시 실행) 실행을 멈추고 `status="cancelled"`와 종료 시각, cancelled 단계를 남긴다. 그래프는 별도 작업에서 돌리고 이벤트는 큐로 받는다. MCP 클라이언트의 TaskGroup 안에서 `yield`하면 생성기를 중간에 닫을 때 취소 예외가 TaskGroup 예외로 감싸져 나와 기록을 남기지 못했기 때문이다.
 - `POST /api/agent/run`은 이벤트를 SSE(`text/event-stream`)로 보낸다. `EventSource`는 GET만 지원하므로 브라우저는 `fetch`의 스트림 읽기로 받는다.
 - 화면은 단계를 도착하는 대로 보여 주고, 끝나면 결과 아래로 접어 둔다.
 - 저장되는 이벤트와 화면이 받는 이벤트가 같아서 화면에서 본 것과 DB 기록이 일치한다. `GET /api/agent/runs/<id>`로 요청, 단계, 결과, MCP 호출 로그를 함께 볼 수 있다.
