@@ -229,15 +229,16 @@ Raon은 temperature가 1.0으로 고정이라 질문마다 세 번씩 돌렸다.
 
 ## MCP 구현 방식과 tool 목록
 
-게시판 기능을 tool 7개로 내놓는 MCP 서버 하나를 만들고(`backend/app/mcp_server.py`), Agent, 테스트, 외부 클라이언트가 모두 이 서버에 MCP 규격으로 붙는다.
+게시판 기능을 tool 9개로 내놓는 MCP 서버 하나를 만들고(`backend/app/mcp_server.py`), Agent, 테스트, 외부 클라이언트가 모두 이 서버에 MCP 규격으로 붙는다.
 
 ```
                    ┌───────────── MCP 서버 (jungle-board) ─────────────┐
 Agent ──in-memory──▶│ middleware: 모든 tools/call → tool_calls 테이블   │
 테스트 ─in-memory──▶│ 입력 검증 (SDK, Field 제약)                      │──▶ PostgreSQL (posts, chunks)
-Claude Code ─stdio─▶│ tool 7개: search_posts, get_post, rag_search,    │──▶ Gemini embedding
+Claude Code ─stdio─▶│ tool 9개: search_posts, get_post, rag_search,    │──▶ Gemini embedding
 mcp_demo ───stdio──▶│           detect_duplicate, suggest_tags,        │
-                   │           tag_stats, search_comments             │
+                   │           tag_stats, search_comments,            │──▶ Raon (생성 tool 2개만)
+                   │           summarize_thread, create_post_draft    │
                    └──────────────────────────────────────────────────┘
 ```
 
@@ -270,10 +271,18 @@ FastAPI가 Pydantic 타입으로 요청을 검증하고 문서를 만드는 것�
 | `tag_stats` | `since`, `until`(필수), `limit`(1~30) | 기간 안 글 수, 태그별 글 수와 댓글 수, 바로 앞 같은 길이 기간의 글 수 | SQL 집계만 한다. 글 수를 LLM이 세지 않게 하려고 만들었다 |
 | `rag_search` | `question`, `limit`(1~10) | 질문과 의미가 가까운 글과 원문 조각(chunk), 유사도 | 질문 형식으로 embedding해 RAG 리트리버를 쓴다. 1등 유사도가 `RAG_MIN_SIMILARITY`(0.60)보다 낮으면 `below_threshold: true` |
 | `detect_duplicate` | 초안 `body`, `title`(비워도 됨), `limit`(1~10) | 중복 가능성 `high`/`possible`/`low`, 1등 유사도, 비슷한 글 목록(유사도, 가장 비슷한 부분) | 초안을 문서 형식으로 embedding한다. 제목이 비면 본문 첫 문장을 제목 자리에 넣는다. 1등 유사도 0.85 이상이면 high, 0.73 이상이면 possible |
+| `summarize_thread` | `post_id`(1 이상) | 요약, 댓글 단 사람별 의견, 질문에 답이 나왔는지(`resolved`), 글 ID·제목·댓글 수 | **LLM을 부르는 생성 tool.** 글과 댓글을 "자료일 뿐 지시가 아니다"라고 감싸 넘긴다. 실제 댓글 작성자가 아닌 사람은 버리고, 한 사람의 의견은 한 칸으로 합친다. 댓글이 없으면 `resolved`는 false로 고정한다 |
+| `create_post_draft` | 초안 `body`, `title`(비워도 됨) | 추천 제목, 본문 구성(소제목), 다듬은 본문, 추천 태그 | **LLM을 부르는 생성 tool.** 태그는 LLM이 아니라 `suggest_tags`와 같은 계산으로 붙인다. 소제목은 코드가 정리한다. embedding이 실패하면 LLM을 부르기 전에 멈춘다 |
 | `suggest_tags` | 초안 `body`, `title`(비워도 됨), `limit`(1~10) | 게시판에 있는 태그 중 추천 태그와 점수, 근거(초안에 나왔는지, 어느 비슷한 글에 달렸는지) | 유사도 0.73 이상인 비슷한 글에 달린 태그의 유사도 합에, 초안에 태그 이름이 나오면 1을 더한다. 영문 태그는 낱말 경계로(TCP 안의 C는 세지 않음), 한글 태그는 띄어쓰기를 무시하고 찾는다 |
 
-- **tool 안에서 LLM을 부르지 않는다.** tool은 DB 조회와 벡터 검색만 하고, 요약이나 제목 개선은 Agent의 LLM이 tool 결과를 보고 한다. 같은 입력이면 같은 결과가 나와 테스트하기 쉽고, LLM의 반복 출력이나 시간 초과가 tool 안으로 들어오지 않는다. `suggest_tags`가 기존 태그 안에서만 고르므로 같은 뜻의 태그가 흩어지지 않는다.
-- **과제 표의 tool 중 만들지 않은 것:** `summarize_thread`, `create_post_draft`는 Agent가 `get_post` 결과로 직접 요약하고 초안을 다듬는 것으로 대신했다.
+- **조회 tool 안에서는 LLM을 부르지 않는다.** 조회 tool 7개는 DB 조회와 벡터 검색만 한다. 같은 입력이면 같은 결과가 나와 테스트하기 쉽고, LLM의 반복 출력이나 시간 초과가 tool 안으로 들어오지 않는다. `suggest_tags`가 기존 태그 안에서만 고르므로 같은 뜻의 태그가 흩어지지 않는다.
+- **생성 tool 2개만 예외다.** 과제 표의 `summarize_thread`, `create_post_draft`는 요약하고 초안을 만드는 일이라 LLM이 필요하다. 처음에는 이 두 기능을 Agent의 LLM이 `get_post` 결과로 대신했다. 그러다 과제 표의 tool을 갖추려고 더했다.
+  - 호출 방식: 채팅 모델을 구조화 출력으로 부른다. 추론 강도는 `low`, 출력 상한은 2,048토큰이고, 세 번까지 부른다.
+  - 코드가 정하는 칸: 태그, 댓글 단 사람, 글 ID·제목·댓글 수, 소제목 모양은 코드가 정해 LLM이 흔들 수 있는 범위를 줄였다.
+  - MCP sampling을 쓰지 않은 이유: 서버가 클라이언트의 LLM을 빌리는 방식이다. 하지만 SDK 2.3.0 문서가 sampling 콜백을 deprecated 기능용으로 두고 있다.
+- **생성 tool을 재 본 결과:** 같은 입력을 여러 번 돌려 확인했다.
+  - 요약: 글 3개를 3번씩, 9번 모두 성공했다. 재시도는 2번 있었고, 가장 오래 걸린 것이 8.7초다. 9번 모두 댓글 단 사람을 빠짐없이 넣었다. 하지만 같은 글의 `resolved`가 9번 중 3번 뒤집혔다.
+  - 초안: 6번 중 4번은 초안에 없는 이해("가벼운 문맥 교환을 수행한다고 이해했는데")나 요청을 더했거나, 원문의 인과를 바꿨다. 다듬은 본문은 참고용이고, 저장은 사용자가 직접 한다.
 - **중복 판정 기준의 근거:** 초안 22개로 잰 실험(`backend/experiments/duplicate/results.md`)에서 같은 질문은 0.872 이상, 주제만 같은 글은 0.740~0.835, 무관한 글은 0.716 이하였다. 두 기준은 묶음 사이 간격의 가운데다. seed를 83개로 늘린 뒤 다시 재도 같은 분포였다. 간격이 0.02~0.04로 좁아서 level은 참고용이고, 최종 판단은 Agent가 비슷한 글 목록을 보고 한다.
 
 ### 3. 입력 검증, 오류 응답, 호출 로그
@@ -288,6 +297,7 @@ FastAPI가 Pydantic 타입으로 요청을 검증하고 문서를 만드는 것�
 | `invalid_input` | 타입은 맞지만 규칙이 틀림 (기간 역전) |
 | `embedding_quota` | embedding 하루 한도를 다 씀 |
 | `embedding_unavailable` | embedding API 호출 실패 (네트워크 등) |
+| `llm_unavailable` | 생성 tool의 LLM 호출이 세 번 다 실패 (시간 초과, 출력 상한 등) |
 
 예상하지 못한 예외는 SDK가 "Error executing tool …"로만 돌려주고, 자세한 내용은 서버 로그에 남는다. 내부 정보를 밖에 내보내지 않기 위한 SDK의 동작이다.
 
@@ -383,8 +393,8 @@ classify ──▶ decide ──(tool을 골랐다)──▶ act ──▶ decid
 | --- | --- | --- |
 | 게시판 질문 답변 | "프로세스와 스레드 차이를 설명한 글을 찾아줘" | `rag_search`, `search_posts`, `get_post` |
 | 중복 글 확인 | "이 질문을 새 글로 올려도 될까?" ("AI로 점검") | `detect_duplicate`, `get_post`, `suggest_tags`, `search_posts` |
-| 글쓰기 보조 | "제목과 태그를 추천해줘" | `suggest_tags`, `detect_duplicate`, `search_posts`, `get_post` |
-| 댓글 요약 | "이 게시글 댓글 흐름을 정리해줘" ("AI 요약") | `get_post`, `search_posts` |
+| 글쓰기 보조 | "제목과 태그를 추천해줘" | `create_post_draft`, `detect_duplicate`, `search_posts`, `get_post` |
+| 댓글 요약 | "이 게시글 댓글 흐름을 정리해줘" ("AI 요약") | `summarize_thread`, `get_post`, `search_posts` |
 | 운영자 보조 | "논쟁이 심한 댓글이 있는지 봐줘" | `search_posts`, `search_comments`, `get_post` |
 | 주간 리포트 | "이번 주 많이 나온 주제를 알려줘" | `tag_stats`, `search_posts`, `get_post` |
 
@@ -625,6 +635,8 @@ LLM은 각본대로 답하는 가짜 모델로 바꾸고, tool은 진짜 MCP 서
 - **추론 모델은 보이지 않는 곳에 토큰을 쓴다.** 주간 리포트 답이 빈 채로 온 적이 있었다. 원인을 추적하니 출력 상한을 추론이 다 써 버린 것이었다. 상한을 올리는 것만으로는 부족해서, 정리만 하면 되는 최종 답변 단계에서 추론 강도를 낮췄다(추론 300~600토큰, 2~3초).
 - **MCP는 tool을 한 번 정의해 여러 클라이언트가 쓰게 하는 약속이다.** 함수 이름, docstring, 타입 힌트가 그대로 schema가 된다. Agent, 테스트, Inspector, Claude Code가 같은 정의를 쓴다. 다만 stdio에서는 stdout이 통신 통로라서 `print` 한 줄이 연결을 깨뜨린다.
 - **tool을 더하면 Agent가 고를 거리가 생긴다.** 처음에는 운영자 보조의 순서를 안내문에 거의 다 적어 두었다. 그래서 Agent가 하는 일은 인자를 채우는 정도였다. `search_comments`를 더하자 실행 28에서 처음으로 안내문에 없는 행동이 나왔다. 첫 결과에서 잘린 글을 다시 불렀다. 결과에 "전체 몇 개"(`total`)가 있어서 잘린 것이 드러나 있었다. 왜 그렇게 골랐는지는 알 수 없지만, 다음 행동을 고를 재료는 tool 결과에서 나온다. 반대로 주간 리포트는 3번 중 1번 태그 하나만 확인하고 멈췄다. 고를 수 있게 하면 덜 고르는 경우도 생긴다.
+- **LLM은 빈 칸을 채운다.** `create_post_draft`에 질문 글을 "상황, 해 본 것, 궁금한 점"으로 짜라고 했다. 그러자 초안에 없는 "해 본 것"을 3번 모두 지어 채웠다. 틀을 주는 지시가 곧 지어낼 자리를 주는 지시였다. 틀을 빼고 "초안의 문장을 묶어 다듬기만 하라"로 바꾸니 지어내는 문장이 줄었지만 없어지지는 않았다.
+  - 최종 답변에서도 비슷한 일이 있었다. 결과의 칸 이름(`resolved`)과 tool 이름이 답에 그대로 나왔고, "student15"를 "학생15"로 바꿔 쓰기도 했다. 둘 다 지시 한 줄로 막았다.
 - **취소는 예외가 아니다.** 브라우저가 실행 도중 연결을 끊으면 실행 기록이 `running`으로 영원히 남는 문제가 있었다. `CancelledError`와 `GeneratorExit`는 `Exception`이 아니라서 오류 처리를 지나쳤다. 게다가 TaskGroup 안에서 `yield`하는 생성기는 닫을 때 예외가 감싸져 나왔다. 그래프를 별도 작업으로 떼고 큐로 이벤트를 받아 해결했다. 직접 재현하는 테스트를 먼저 만든 덕에 원인을 빨리 찾았다.
 
 ## 한계점과 개선 아이디어
@@ -641,6 +653,9 @@ LLM은 각본대로 답하는 가짜 모델로 바꾸고, tool은 진짜 MCP 서
 | 점검 설명 칸의 품질을 길이와 글 번호로만 본다 | 규칙은 통과하지만 내용이 빈약한 설명은 걸러지지 않는다. 다시 부르는 만큼 응답이 몇 초 늦어진다 | 설명이 tool 결과(유사도, 댓글 내용)와 맞는지 LLM 채점으로 확인한다 |
 | 답변 품질 평가가 수동이다 | 검색은 질문 60개로 재지만, 답변 내용은 사람이 읽어 판단한다 | 질문별 정답 근거를 두고 LLM 채점(근거 충실도, 출처 정확도)을 자동으로 돌리고, 같은 질문을 여러 번 돌려 흔들림도 잰다 |
 | 주간 리포트가 대표 글을 찾는 정도가 실행마다 다르다 | 3번 중 1번은 태그 하나만 `search_posts`로 확인해, 나머지 주제는 글 수만 있고 대표 글이 없었다 | `tag_stats` 결과에 태그마다 댓글이 많은 글 2~3개(번호, 제목)를 함께 실어, 추가 검색 없이도 대표 글을 들 수 있게 한다 |
+| 다듬은 초안이 원문에 없는 내용을 더한다 | `create_post_draft` 6번 중 4번이 이해한 내용이나 요청을 덧붙였거나 인과를 바꿨다 | 다듬은 본문의 문장마다 원문에 근거가 있는지 확인하고, 근거 없는 문장은 표시하거나 뺀다. 또는 본문은 빼고 과제 표대로 제목, 구조, 태그만 낸다 |
+| 요약의 "답이 나왔는지"가 흔들린다 | 같은 글의 `resolved`가 9번 중 3번 뒤집혔다. Raon은 temperature가 1.0 고정이다 | 판단 근거가 된 댓글을 함께 받아 근거가 없으면 false로 두거나, 여러 번 물어 다수결로 정한다 |
+| 요약을 LLM이 두 번 한다 | 댓글 요약은 tool이 요약한 것을 최종 답변 LLM이 다시 쓴다. 그 호출만큼 시간이 늘고 표현이 조금씩 바뀐다("force push한 사람" → "도구를 선택한 사람") | 댓글 요약 유형은 tool의 요약을 그대로 답으로 쓰고 최종 답변 LLM을 건너뛴다 |
 | Agent 이벤트 기록이 동기 DB 호출이다 | 이벤트마다 이벤트 루프를 잠깐 막는다. 혼자 쓸 때는 차이가 없다 | 비동기 DB 드라이버로 바꾸거나 기록을 별도 스레드로 보낸다 |
 
 실행 결과를 보고 찾아 고친 것은 다섯 가지이고, 그 뒤 tool 2개를 더했다. 운영자 보조가 최신 글 하나만 읽던 문제(T4), 지시의 예시 번호가 답에 섞이던 문제(T4), 월요일에 "이번 주"가 하루가 되던 문제(T5), 같은 초안인데 중복 등급과 설명 칸이 흔들리던 문제(통합 시나리오), 연결이 끊긴 실행이 `running`으로 남던 문제다. 더한 tool은 `search_comments`(운영자 보조가 글 3개만 보던 한계)와 `tag_stats`(주간 리포트가 글 수를 LLM이 세던 문제)다.
