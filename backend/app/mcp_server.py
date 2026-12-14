@@ -597,11 +597,10 @@ DRAFT_PROMPT = (
 
 def _generate(schema: type[BaseModel], system: str, content: str) -> Any:
     """생성 tool의 LLM 호출. 구조화 출력으로 받고, 실패하면 LLM_ATTEMPTS번까지 부른다. 모두 실패하면 llm_unavailable."""
-    chat = get_chat_model(reasoning_effort=settings.agent_final_reasoning_effort, max_tokens=GENERATE_MAX_TOKENS)
-    llm = chat.with_structured_output(schema)
     for attempt in range(LLM_ATTEMPTS):
-        try:
-            result = llm.invoke([SystemMessage(system), HumanMessage(content)])
+        try:  # 모델을 만드는 것도 안에 둔다. 설정이 잘못돼 만들 수 없을 때도 llm_unavailable로 알린다
+            chat = get_chat_model(reasoning_effort=settings.agent_final_reasoning_effort, max_tokens=GENERATE_MAX_TOKENS)
+            result = chat.with_structured_output(schema).invoke([SystemMessage(system), HumanMessage(content)])
             if result is None:
                 raise ValueError("LLM이 빈 결과를 돌려줬다")
             return result

@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from langchain_core.embeddings import Embeddings
 
-from app import embedding
+from app import embedding, mcp_server
 from app.config import settings
 from app.db import Base, engine
 from app.main import app
@@ -34,6 +34,16 @@ def offline_embeddings(monkeypatch) -> OfflineEmbeddings:
     fake = OfflineEmbeddings()
     monkeypatch.setattr(embedding, "get_embeddings", lambda: fake)
     return fake
+
+
+@pytest.fixture(autouse=True)
+def offline_generate_chat(monkeypatch):
+    """생성 tool(summarize_thread, create_post_draft)이 실제 채팅 LLM을 부르지 않게 한다. 필요한 테스트는 다시 monkeypatch한다."""
+
+    def refuse(**_):
+        raise AssertionError("테스트에서 생성 tool이 실제 LLM을 부르려 했다")
+
+    monkeypatch.setattr(mcp_server, "get_chat_model", refuse)
 
 
 @pytest.fixture

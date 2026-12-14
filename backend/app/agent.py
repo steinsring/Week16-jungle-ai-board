@@ -475,6 +475,8 @@ def build_graph(
                 check = await _draft_check_with_retry(final_chat, messages)
                 draft_check = clean_draft_check(check, seen_posts(calls))
                 answer = draft_check["answer"]
+            elif request_type == "writing_help" and (built := writing_help_answer(calls)):
+                answer = built  # 생성 tool 결과를 LLM이 옮기며 내용을 더하지 않게 코드가 만든다
             else:
                 try:
                     text = await _ainvoke_with_retry(lambda: _final_text(final_chat, messages))
@@ -533,6 +535,36 @@ def tools_used(calls: list[dict[str, Any]]) -> list[dict[str, Any]]:
         entry["calls"] += 1
         entry["failed"] += c["status"] == "error"
     return list(used.values())
+
+
+SIMILAR_SHOWN = 3  # 글쓰기 보조 답에 보여 줄 비슷한 글 수
+
+
+def writing_help_answer(calls: list[dict[str, Any]]) -> str | None:
+    """글쓰기 보조의 답. create_post_draft가 성공했으면 그 결과와 detect_duplicate 결과로 만들고, 아니면 None(LLM이 답한다)."""
+    drafts = [c["output"] for c in calls if c["name"] == "create_post_draft" and c["status"] == "ok"]
+    if not drafts:
+        return None
+    draft = drafts[-1]
+    lines = [f"**추천 제목:** {draft['title']}", ""]
+    if draft["outline"]:
+        lines.append("**본문 구성:**")
+        lines += [f"{i}. {heading}" for i, heading in enumerate(draft["outline"], 1)]
+    else:
+        lines.append("**본문 구성:** 소제목을 만들지 못했습니다.")
+    tags = ", ".join(draft["tags"]) or "게시판의 태그 중 맞는 것을 찾지 못했습니다."
+    lines += ["", f"**추천 태그:** {tags}"]
+
+    duplicates = [c["output"] for c in calls if c["name"] == "detect_duplicate" and c["status"] == "ok"]
+    if duplicates:
+        similar = [p for p in duplicates[-1]["similar_posts"] if p["similarity"] >= mcp_server.DUPLICATE_POSSIBLE]
+        lines.append("")
+        if similar:
+            lines.append("**비슷한 기존 글:** 올리기 전에 같은 내용이 있는지 확인해 보세요.")
+            lines += [f"- [#{p['post_id']}] {p['title']} (유사도 {p['similarity']:.2f})" for p in similar[:SIMILAR_SHOWN]]
+        else:
+            lines.append("**비슷한 기존 글:** 없습니다.")
+    return "\n".join(lines)
 
 
 def references(answer: str, draft_check: dict[str, Any] | None, calls: list[dict[str, Any]]) -> list[dict[str, Any]]:

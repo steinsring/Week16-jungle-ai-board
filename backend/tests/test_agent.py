@@ -11,7 +11,7 @@ import pytest
 from langchain_core.messages import AIMessage
 from sqlalchemy import select
 
-from app import agent
+from app import agent, mcp_server
 from app.agent import (
     LIMIT_NOTE_ROUNDS,
     LIMIT_NOTE_TOOL_CALLS,
@@ -667,3 +667,68 @@ def test_step_log_summaries_for_generative_tools():
 
     assert agent.summarize_output("summarize_thread", thread) == "#32 rebase vs merge (의견 2명, 답 없음)"
     assert agent.summarize_output("create_post_draft", draft) == "제목: 문맥 교환 비용 / 태그: OS, 문맥교환"
+
+
+def draft_fields(**overrides):
+    return mcp_server.PostDraftFields(**({"title": "문맥 교환 비용이 헷갈립니다", "outline": ["공부한 내용", "헷갈리는 점"]} | overrides))
+
+
+async def test_writing_help_answer_is_built_from_tool_results_without_final_llm(client, monkeypatch):
+    similar = add_post("문맥 교환 비용", indexed=True)  # 가짜 embedding이라 유사도 1.0
+    monkeypatch.setattr(mcp_server, "get_chat_model", lambda **_: _StructuredFake(draft_fields()))
+    draft = {"body": "프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 헷갈립니다"}
+    chat = ScriptedChat([calls(("detect_duplicate", draft), ("create_post_draft", draft))], final_text="쓰이면 안 되는 답")
+
+    result = final(await run("제목과 구성을 추천해줘", chat, request_type="writing_help"))
+
+    assert chat.final_messages is None  # 최종 답변 LLM을 부르지 않았다
+    assert result["answer"].splitlines() == [
+        "**추천 제목:** 문맥 교환 비용이 헷갈립니다",
+        "",
+        "**본문 구성:**",
+        "1. 공부한 내용",
+        "2. 헷갈리는 점",
+        "",
+        "**추천 태그:** 게시판의 태그 중 맞는 것을 찾지 못했습니다.",
+        "",
+        "**비슷한 기존 글:** 올리기 전에 같은 내용이 있는지 확인해 보세요.",
+        f"- [#{similar}] 문맥 교환 비용 (유사도 1.00)",
+    ]
+    assert result["references"] == [{"post_id": similar, "title": "문맥 교환 비용"}]
+
+
+async def test_writing_help_falls_back_to_llm_when_draft_tool_fails(client, monkeypatch):
+    def broken(**_):
+        raise RuntimeError("연결 끊김")
+
+    monkeypatch.setattr(mcp_server, "get_chat_model", broken)
+    chat = ScriptedChat([calls(("create_post_draft", {"body": "초안"}))], final_text="초안 도구가 실패해 일반 조언만 드립니다.")
+
+    result = final(await run("구성을 추천해줘", chat, request_type="writing_help"))
+
+    assert result["answer"] == "초안 도구가 실패해 일반 조언만 드립니다."
+    assert result["failures"][0]["tool"] == "create_post_draft" and "[llm_unavailable]" in result["failures"][0]["error"]
+
+
+def test_writing_help_answer_without_outline_or_similar_posts():
+    calls_ = [
+        {"name": "create_post_draft", "status": "ok", "output": {"title": "제목", "outline": [], "tags": ["OS"]}},
+        {"name": "detect_duplicate", "status": "ok", "output": {"similar_posts": [{"post_id": 1, "title": "먼 글", "similarity": 0.6}]}},
+    ]
+    answer = agent.writing_help_answer(calls_)
+    assert "**본문 구성:** 소제목을 만들지 못했습니다." in answer
+    assert answer.endswith("**비슷한 기존 글:** 없습니다.")  # 0.73 아래는 비슷한 글로 들지 않는다
+    assert agent.writing_help_answer([{"name": "create_post_draft", "status": "error", "output": None}]) is None
+
+
+class _StructuredFake:
+    """생성 tool이 부르는 채팅 모델 자리. 구조화 출력으로 정해 둔 값을 돌려준다."""
+
+    def __init__(self, value):
+        self.value = value
+
+    def with_structured_output(self, schema):
+        return self
+
+    def invoke(self, messages):
+        return self.value
