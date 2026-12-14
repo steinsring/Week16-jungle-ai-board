@@ -43,7 +43,7 @@ MAX_TOOL_CALLS = 10  # 한 실행에서 실제로 부르는 tool의 총수
 MAX_CALLS_PER_TOOL = 3  # 한 실행에서 같은 tool을 부르는 최대 횟수
 LLM_ATTEMPTS = 2  # Raon이 같은 말을 반복하다 한도에 걸리면 한 번 다시 부른다
 TOOL_RESULT_CHARS = 6000  # LLM에게 돌려주는 tool 결과 길이 상한
-DRAFT_TOOLS = ("detect_duplicate", "suggest_tags")  # 화면이 초안 원문을 넘기면 title, body를 원문으로 바꿔 부른다
+DRAFT_TOOLS = ("detect_duplicate", "suggest_tags", "create_post_draft")  # 화면이 초안 원문을 넘기면 title, body를 원문으로 바꿔 부른다
 MIN_REASON_CHARS = 15  # 점검 결과의 설명 칸이 이보다 짧으면 다시 부른다
 KST = ZoneInfo("Asia/Seoul")
 
@@ -63,8 +63,8 @@ TYPE_LABELS: dict[str, str] = {
 TYPE_TOOLS: dict[str, list[str]] = {
     "board_question": ["rag_search", "search_posts", "get_post"],
     "duplicate_check": ["detect_duplicate", "get_post", "suggest_tags", "search_posts"],
-    "writing_help": ["suggest_tags", "detect_duplicate", "search_posts", "get_post"],
-    "comment_summary": ["get_post", "search_posts"],
+    "writing_help": ["create_post_draft", "detect_duplicate", "search_posts", "get_post"],
+    "comment_summary": ["summarize_thread", "get_post", "search_posts"],
     "moderation": ["search_posts", "search_comments", "get_post"],
     "weekly_report": ["tag_stats", "search_posts", "get_post"],
 }
@@ -73,8 +73,10 @@ TYPE_GUIDES: dict[str, str] = {
     "rag_search 결과의 below_threshold가 true면 게시판에 근거가 없을 가능성이 크다.",
     "duplicate_check": "① detect_duplicate로 초안과 비슷한 글을 찾는다. ② 유사도가 높은 글 1~2개를 get_post로 읽어 "
     "정말 같은 질문인지, 댓글에 이미 답이 있는지 확인한다. ③ suggest_tags로 태그 후보를 받는다.",
-    "writing_help": "suggest_tags로 태그 후보를 받고, 필요하면 detect_duplicate로 비슷한 글을 찾아 제목과 구성을 참고한다.",
-    "comment_summary": "요청에 글 ID가 있으면 get_post로 읽는다. ID가 없으면 search_posts로 글을 찾은 뒤 get_post로 읽는다.",
+    "writing_help": "create_post_draft로 추천 제목, 본문 구성, 다듬은 본문, 태그를 받는다. "
+    "필요하면 detect_duplicate로 비슷한 글을 찾아 제목과 구성을 참고한다.",
+    "comment_summary": "요청에 글 ID가 있으면 summarize_thread로 요약을 받는다. ID가 없으면 search_posts로 글을 찾은 뒤 summarize_thread를 부른다. "
+    "요약에 없는 세부(코드, 정확한 문장)가 필요할 때만 get_post로 원문을 읽는다.",
     "moderation": "search_posts를 order_by=\"comments\"로 불러 댓글이 많은 글을 찾는다. 그중 5~6개의 ID를 post_ids로, limit=40으로 "
     "search_comments에 넘겨 댓글을 한꺼번에 읽고, 의견이 맞서거나 말투가 거친 곳이 있는지 본다. "
     "그런 곳이 보이는 글은 get_post로 본문까지 읽어 확인한다. 한 글만 읽고 판단하지 않는다.",
@@ -88,8 +90,10 @@ FINAL_GUIDES: dict[str, str] = {
     "duplicate_check": "초안이 기존 글과 중복인지 판단하고 새 글로 올릴지, 기존 글에 댓글을 달지 제안한다. "
     "같은 질문이 이미 있고 댓글에 답이 있으면 그 글에 댓글로 이어 묻기를 권한다(comment_post_id). "
     "초안이 기존 글과 다른 점을 묻는다면 새 글을 권한다(comment_post_id는 null).",
-    "writing_help": "추천 제목(1~3개), 추천 태그, 본문 구성 제안을 준다.",
-    "comment_summary": "글의 질문과 댓글 흐름(누가 어떤 의견을 냈고 어떻게 정리됐는지)을 요약한다. 글 번호를 [#글번호]처럼 표시한다.",
+    "writing_help": "추천 제목(1~3개), 추천 태그, 본문 구성 제안을 준다. create_post_draft 결과가 있으면 그 제목, 구성, 태그를 바탕으로 쓰고 "
+    "초안에 없는 내용을 더하지 않는다.",
+    "comment_summary": "글의 질문과 댓글 흐름(누가 어떤 의견을 냈고 어떻게 정리됐는지)을 요약한다. 글 번호를 [#글번호]처럼 표시한다. "
+    "summarize_thread 결과가 있으면 그 요약과 사람별 의견을 바탕으로 쓰고 새 내용을 더하지 않는다.",
     "moderation": "의견이 맞서거나 말투가 거친 댓글이 있는 글을 [#글번호]처럼 글 번호와 함께 알려 주고, 어떤 점이 문제인지 짧게 설명한다. "
     "없으면 없다고 말한다.",
     "weekly_report": "기간 안에 많이 나온 주제를 3~5개로 묶어, 주제마다 대표 글을 [#글번호]처럼 보여 준다. "
@@ -196,7 +200,8 @@ def final_system_prompt(request_type: str) -> str:
     return f"""너는 정글 학습 게시판의 AI 도우미다. 오늘은 {today()}이다.
 아래 tool 결과만 근거로 사용자 요청에 답한다. tool 결과에 없는 글이나 내용을 지어내지 않는다.
 {FINAL_GUIDES[request_type]}
-실패한 tool이 있으면 그 때문에 무엇을 확인하지 못했는지 답에 밝힌다. 한국어로 간결하게 쓴다."""
+실패한 tool이 있으면 그 때문에 무엇을 확인하지 못했는지 답에 밝힌다. 한국어로 간결하게, 존댓말로 쓴다. 사람 이름(student15 등)은 tool 결과에 나온 그대로 쓴다.
+tool 이름이나 결과의 칸 이름(resolved, positions 등)은 답에 쓰지 않고 뜻을 풀어 쓴다(예: resolved가 true면 \"댓글에서 답이 나왔습니다\")."""
 
 
 def final_user_message(request: str, calls: list[dict[str, Any]]) -> str:
@@ -625,6 +630,11 @@ def summarize_output(name: str, output: Any) -> str | None:
         return head + ", ".join(f"#{p['post_id']}({p['similarity']:.2f})" for p in posts[:5])
     if name == "suggest_tags":
         return ", ".join(t["name"] for t in output["tags"])
+    if name == "summarize_thread":
+        state = "답 있음" if output["resolved"] else "답 없음"
+        return f"#{output['post_id']} {output['title']} (의견 {len(output['positions'])}명, {state})"
+    if name == "create_post_draft":
+        return f"제목: {output['title']} / 태그: {', '.join(output['tags'])}"
     if name == "tag_stats":
         return f"글 {output['post_count']}개: " + ", ".join(f"{t['name']} {t['posts']}" for t in output["tags"][:6])
     if name == "search_comments":

@@ -2,7 +2,7 @@
 
 실행: cd backend && uv run python -m app.mcp_demo
 외부 MCP 클라이언트(Claude Code 등)가 붙는 방식과 같다: 서버를 하위 프로세스로 띄우고 표준 입출력으로 MCP 메시지를 주고받는다.
-detect_duplicate와 suggest_tags는 embedding API를 한 번씩 부른다.
+detect_duplicate와 suggest_tags는 embedding API를 한 번씩 부른다. summarize_thread와 create_post_draft는 채팅 LLM도 부른다.
 """
 
 import asyncio
@@ -24,6 +24,8 @@ CALLS = [
     ("suggest_tags", DRAFT),
     ("tag_stats", {"since": "2026-12-08", "until": "2026-12-14", "limit": 5}),
     ("search_comments", {"post_ids": [62, 75], "limit": 10}),
+    ("summarize_thread", {"post_id": 23}),
+    ("create_post_draft", DRAFT),
     ("get_post", {"post_id": 9999}),  # 오류 응답 예시
     ("search_posts", {"limit": 100}),  # 입력 검증 예시
 ]

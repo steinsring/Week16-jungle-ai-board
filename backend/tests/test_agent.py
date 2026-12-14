@@ -144,10 +144,11 @@ async def test_screen_type_skips_classifier_and_first_round_forces_a_tool(client
     types = [e["type"] for e in events]
     assert types == ["started", "classified", "decided", "tool_started", "tool_finished", "decided", "final"]
     assert events[1] | {"elapsed_ms": 0} == events[1] | {
-        "request_type": "comment_summary", "handled_as": "comment_summary", "by": "screen", "tools": ["get_post", "search_posts"], "elapsed_ms": 0,
+        "request_type": "comment_summary", "handled_as": "comment_summary", "by": "screen", "tools": ["summarize_thread", "get_post", "search_posts"], "elapsed_ms": 0,
     }
     # 첫 라운드만 tool 호출을 강제하고, 이 유형의 tool만 넘긴다
-    assert chat.binds == [(["get_post", "search_posts"], "required"), (["get_post", "search_posts"], None)]
+    tools = ["summarize_thread", "get_post", "search_posts"]
+    assert chat.binds == [(tools, "required"), (tools, None)]
     assert events[4]["ok"] and events[4]["summary"].startswith(f"#{post_id} 문맥 교환 비용")
 
     result = final(events)
@@ -658,3 +659,11 @@ def test_step_log_summaries_for_tag_stats_and_search_comments():
 
     assert agent.summarize_output("tag_stats", stats) == "글 19개: LLM 8, 정글생활 5"
     assert agent.summarize_output("search_comments", comments) == "댓글 42개 중 3개: #62, #75"
+
+
+def test_step_log_summaries_for_generative_tools():
+    thread = {"post_id": 32, "title": "rebase vs merge", "positions": [{}, {}], "resolved": False}
+    draft = {"title": "문맥 교환 비용", "tags": ["OS", "문맥교환"]}
+
+    assert agent.summarize_output("summarize_thread", thread) == "#32 rebase vs merge (의견 2명, 답 없음)"
+    assert agent.summarize_output("create_post_draft", draft) == "제목: 문맥 교환 비용 / 태그: OS, 문맥교환"
