@@ -11,6 +11,10 @@ from src.errors import AppError
 
 
 def create_app(config=None):
+    from src import providers
+    from src.features import coaching
+    from src.posts import bp
+
     app = Flask(
         __name__,
         template_folder="../templates",
@@ -27,20 +31,15 @@ def create_app(config=None):
     )
     if config is not None:
         app.config.update(config)
-    if not app.config["GEMINI_API_KEY"]:
-        app.config["OFFLINE"] = True
     db.init_app(app)
-
-    from src.posts import bp
+    providers.init_app(app)
+    coaching.init_app(app)
 
     app.register_blueprint(bp)
     if app.config["ENABLE_AI"]:
-        from src.ai import bp as ai_bp
+        from src import ai
 
-        from src.rag import index_post
-
-        app.config.setdefault("INDEX_POST", index_post)
-        app.register_blueprint(ai_bp)
+        ai.init_app(app)
 
     @app.errorhandler(AppError)
     def application_error(error):

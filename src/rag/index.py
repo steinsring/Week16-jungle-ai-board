@@ -10,11 +10,11 @@ import faiss
 import numpy as np
 from flask import current_app
 
-from src.db import get_db
+from src.db import get_db, read_guard, write_transaction
 from src.errors import AppError
 from src.posts import get_post
+from src.providers import get_embeddings
 
-from . import embeddings
 from .documents import chunks
 
 
@@ -74,7 +74,8 @@ def _save(index):
 
 def _sync(post_id, rebuild):
     db = get_db()
-    model, dimension = embeddings.settings()
+    embeddings = get_embeddings()
+    model, dimension = embeddings.model_name, embeddings.dimension
     rows = db.execute(
         "SELECT id, post_id, chunk_index, content_hash, embedding_model FROM rag_chunks"
     ).fetchall()
@@ -87,11 +88,11 @@ def _sync(post_id, rebuild):
     else:
         previous = {(r["post_id"], r["chunk_index"]): r for r in rows}
 
-    post_ids = (
-        [post_id]
-        if post_id is not None
-        else [r[0] for r in db.execute("SELECT id FROM posts")]
-    )
+    if post_id is None:
+        with read_guard():
+            post_ids = [r[0] for r in db.execute("SELECT id FROM posts")]
+    else:
+        post_ids = [post_id]
     pending = []
     for pid in post_ids:
         post = get_post(pid)
@@ -120,7 +121,7 @@ def _sync(post_id, rebuild):
         else None
     )
     new_ids = []
-    with db:
+    with write_transaction():
         if not index.ntotal:
             db.execute("DELETE FROM rag_chunks")
         elif stale:
@@ -146,10 +147,15 @@ def synchronize(post_id=None, *, rebuild=False):
             index, count = _sync(post_id, rebuild)
             if post_id is not None or rebuild:
                 return index, {}, count
-            rows = get_db().execute(
-                """SELECT c.id, c.post_id, c.chunk_index, c.content, p.title
-                   FROM rag_chunks c JOIN posts p ON p.id = c.post_id"""
-            )
+            with read_guard():
+                rows = (
+                    get_db()
+                    .execute(
+                        """SELECT c.id, c.post_id, c.chunk_index, c.content, p.title
+                       FROM rag_chunks c JOIN posts p ON p.id = c.post_id"""
+                    )
+                    .fetchall()
+                )
             # File-backed searches already own their index instance.
             if _path() is None:
                 index = faiss.clone_index(index)

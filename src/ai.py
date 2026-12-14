@@ -2,14 +2,26 @@
 
 from flask import Blueprint, render_template
 
+from src import rag
 from src.chess_analysis import preview_position
-from src.coach import analyze_post, rag_answer, references
 from src.errors import AppError
+from src.features import analysis as post_analysis
+from src.features.coaching import rag_answer, references
 from src.http_api import fields, success
 from src.posts.queries import check_post_id
 from src.tools import call_tool
 
 bp = Blueprint("ai", __name__)
+
+
+def init_app(app):
+    app.config.setdefault("INDEX_POST", rag.index_post)
+    post_analysis.init_app(app, search=rag.search, analyze_position=_analyze_position)
+    app.register_blueprint(bp)
+
+
+def _analyze_position(**arguments):
+    return call_tool("analyze_position", arguments)
 
 
 @bp.get("/")
@@ -27,7 +39,7 @@ def preview():
 
 @bp.post("/api/posts/<int:post_id>/analysis")
 def analysis(post_id):
-    return success(analyze_post(post_id))
+    return success(post_analysis.analyze_post(post_id))
 
 
 @bp.post("/api/posts/<int:post_id>/summary")
@@ -50,14 +62,12 @@ def _question(field, value):
 
 @bp.post("/api/rag/ask")
 def ask():
-    from src.rag import search
-
     data = fields(("question",), ("exclude_post_id",))
     question = _question("question", data["question"])
     exclude = data.get("exclude_post_id")
     if exclude is not None:
         check_post_id(exclude)
-    matches = search(question, exclude_post_id=exclude)
+    matches = rag.search(question, exclude_post_id=exclude)
     return success(
         {
             "answer": rag_answer(question, matches),
