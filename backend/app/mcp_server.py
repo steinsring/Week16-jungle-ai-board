@@ -27,7 +27,7 @@ from app import posts as post_service
 from app.db import SessionLocal
 from app.config import settings
 from app.embedding import DailyQuotaExceeded, embed_documents, embed_query
-from app.models import Comment, Post, Tag, ToolCall
+from app.models import Comment, Post, Tag, ToolCall, post_tags
 from app.retriever import RetrievedPost, retrieve_by_vector
 from app.schemas import PostDetail
 
@@ -79,6 +79,41 @@ class PostHit(BaseModel):
 class SearchResult(BaseModel):
     total: int = Field(description="조건에 맞는 글 수. posts는 그중 최신순 limit개다")
     posts: list[PostHit]
+
+
+class TagCount(BaseModel):
+    name: str
+    posts: int = Field(description="기간 안에 쓴 글 중 이 태그가 달린 글 수")
+    comments: int = Field(description="그 글들에 달린 댓글 수(댓글을 단 날짜와 상관없이)")
+    previous_posts: int = Field(description="바로 앞 같은 길이 기간에 쓴 글 중 이 태그가 달린 글 수")
+
+
+class TagStats(BaseModel):
+    since: date
+    until: date
+    post_count: int = Field(description="기간 안에 쓴 글 수(태그가 없는 글 포함)")
+    previous_since: date
+    previous_until: date
+    previous_post_count: int = Field(description="바로 앞 같은 길이 기간에 쓴 글 수")
+    tag_total: int = Field(description="기간 안 글에 달린 서로 다른 태그 수. tags는 그중 limit개다")
+    tags: list[TagCount] = Field(description="글 수가 많은 순(같으면 댓글 수, 이름 순)")
+
+
+class FoundComment(BaseModel):
+    id: int
+    author: str
+    body: str
+
+
+class CommentThread(BaseModel):
+    post_id: int
+    title: str
+    comments: list[FoundComment] = Field(description="이 글에서 조건에 맞는 댓글. 단 순서")
+
+
+class CommentSearchResult(BaseModel):
+    total: int = Field(description="조건에 맞는 댓글 수. posts에는 그중 limit개까지 담긴다")
+    posts: list[CommentThread] = Field(description="조건에 맞는 댓글이 가장 최근에 달린 글부터")
 
 
 class SimilarPost(BaseModel):
@@ -177,7 +212,8 @@ async def log_tool_calls(ctx, call_next):
 
 mcp = MCPServer(
     "jungle-board",
-    instructions="정글 학습 게시판의 글을 검색하고(조건 검색, 의미 검색) 읽고, 새 글 초안의 중복 여부와 태그를 확인하는 tool입니다.",
+    instructions="정글 학습 게시판의 글과 댓글을 검색하고(조건 검색, 의미 검색) 읽고, 기간별 태그를 집계하고, "
+    "새 글 초안의 중복 여부와 태그를 확인하는 tool입니다.",
     middleware=[log_tool_calls],
 )
 
@@ -216,12 +252,11 @@ def search_posts(
 
     의미가 비슷한 글을 찾을 때는 detect_duplicate를 쓴다. 이 tool은 글자가 그대로 들어 있는 글만 찾는다.
     """
-    if since and until and since > until:
-        raise tool_error(ERROR_INVALID_INPUT, f"since({since})가 until({until})보다 늦습니다.")
+    _check_period(since, until)
 
-    conditions = []
+    conditions = _in_period(Post.created_at, since, until)
     if keyword:
-        pattern = "%" + re.sub(r"([\\%_])", r"\\\1", keyword) + "%"
+        pattern = _like_pattern(keyword)
         conditions.append(
             or_(
                 Post.title.ilike(pattern, escape="\\"),
@@ -231,10 +266,6 @@ def search_posts(
         )
     if tag:
         conditions.append(Post.tags.any(func.lower(Tag.name) == tag.lstrip("#").lower()))
-    if since:
-        conditions.append(Post.created_at >= datetime.combine(since, dtime.min, KST))
-    if until:
-        conditions.append(Post.created_at < datetime.combine(until + timedelta(days=1), dtime.min, KST))
 
     comment_count = select(func.count(Comment.id)).where(Comment.post_id == Post.id).scalar_subquery()
     with SessionLocal() as db:
@@ -259,6 +290,108 @@ def search_posts(
             for post, count in rows
         ]
     return SearchResult(total=total, posts=hits)
+
+
+@mcp.tool()
+def tag_stats(
+    since: Annotated[date, Field(description="이 날짜(한국 시간)부터. YYYY-MM-DD")],
+    until: Annotated[date, Field(description="이 날짜(한국 시간)까지(그날 포함). YYYY-MM-DD")],
+    limit: Annotated[int, Field(ge=1, le=30, description="돌려줄 태그 수")] = 10,
+) -> TagStats:
+    """기간 안에 쓴 글을 태그별로 센다(글 수, 댓글 수). 바로 앞 같은 길이 기간의 글 수도 함께 준다.
+
+    어떤 주제가 많이 나왔는지, 앞 기간보다 늘었는지 볼 때 쓴다. 그 태그의 글은 search_posts(tag=…)로 확인한다.
+    """
+    _check_period(since, until)
+    days = (until - since).days + 1
+    prev_since, prev_until = since - timedelta(days=days), since - timedelta(days=1)
+
+    comments = select(Comment.post_id, func.count(Comment.id).label("n")).group_by(Comment.post_id).subquery()
+
+    def count_posts(db, start: date, end: date) -> int:
+        return db.scalar(select(func.count(Post.id)).where(*_in_period(Post.created_at, start, end)))
+
+    def by_tag(db, start: date, end: date) -> dict[str, tuple[int, int]]:
+        rows = db.execute(
+            select(Tag.name, func.count(Post.id), func.coalesce(func.sum(comments.c.n), 0))
+            .join(post_tags, post_tags.c.tag_id == Tag.id)
+            .join(Post, Post.id == post_tags.c.post_id)
+            .outerjoin(comments, comments.c.post_id == Post.id)
+            .where(*_in_period(Post.created_at, start, end))
+            .group_by(Tag.name)
+        )
+        return {name: (posts, int(n)) for name, posts, n in rows}
+
+    with SessionLocal() as db:
+        current, previous = by_tag(db, since, until), by_tag(db, prev_since, prev_until)
+        post_count, previous_post_count = count_posts(db, since, until), count_posts(db, prev_since, prev_until)
+
+    ranked = sorted(current.items(), key=lambda kv: (-kv[1][0], -kv[1][1], kv[0]))[:limit]
+    return TagStats(
+        since=since,
+        until=until,
+        post_count=post_count,
+        previous_since=prev_since,
+        previous_until=prev_until,
+        previous_post_count=previous_post_count,
+        tag_total=len(current),
+        tags=[
+            TagCount(name=name, posts=posts, comments=n, previous_posts=previous.get(name, (0, 0))[0])
+            for name, (posts, n) in ranked
+        ],
+    )
+
+
+@mcp.tool()
+def search_comments(
+    keyword: Annotated[Keyword | None, Field(description="댓글 본문에 들어 있는 글자(부분 일치, 대소문자 무시)")] = None,
+    post_ids: Annotated[
+        list[Annotated[int, Field(ge=1)]] | None, Field(max_length=20, description="이 글들의 댓글만. 글 ID 목록")
+    ] = None,
+    since: Annotated[date | None, Field(description="이 날짜(한국 시간) 이후에 단 댓글만. YYYY-MM-DD")] = None,
+    until: Annotated[date | None, Field(description="이 날짜(한국 시간)까지 단 댓글만. YYYY-MM-DD")] = None,
+    limit: Annotated[int, Field(ge=1, le=40, description="돌려줄 댓글 수")] = 30,
+) -> CommentSearchResult:
+    """여러 글의 댓글을 한 번에 찾아 글별로 묶어 돌려준다. 글 안의 댓글은 단 순서다.
+
+    여러 글의 댓글 흐름을 한꺼번에 훑을 때 쓴다. 글 본문까지 필요하면 get_post로 읽는다.
+    limit에 다 담지 못하면 뒤쪽 글이 통째로 빠진다(total로 전체 개수를 알 수 있다).
+    """
+    _check_period(since, until)
+    conditions = _in_period(Comment.created_at, since, until)
+    if keyword:
+        conditions.append(Comment.body.ilike(_like_pattern(keyword), escape="\\"))
+    if post_ids:
+        conditions.append(Comment.post_id.in_(post_ids))
+
+    last = func.max(Comment.created_at)
+    with SessionLocal() as db:
+        groups = db.execute(
+            select(Comment.post_id, Post.title, func.count(Comment.id))
+            .join(Post, Post.id == Comment.post_id)
+            .where(*conditions)
+            .group_by(Comment.post_id, Post.title)
+            .order_by(last.desc(), Comment.post_id.desc())
+        ).all()
+        chosen: list[tuple[int, str]] = []
+        room = limit
+        for post_id, title, n in groups:
+            if n > room and chosen:  # 글 안의 흐름이 끊기지 않게 글 단위로 자른다
+                break
+            chosen.append((post_id, title))
+            room -= n
+        found = db.scalars(
+            select(Comment)
+            .where(*conditions, Comment.post_id.in_([pid for pid, _ in chosen]))
+            .order_by(Comment.created_at, Comment.id)
+        ).all()
+
+    threads = {pid: CommentThread(post_id=pid, title=title, comments=[]) for pid, title in chosen}
+    for c in found:
+        threads[c.post_id].comments.append(FoundComment(id=c.id, author=c.author, body=c.body))
+    if len(chosen) == 1:  # 첫 글 하나가 limit보다 많으면 앞에서부터 limit개만
+        threads[chosen[0][0]].comments[limit:] = []
+    return CommentSearchResult(total=sum(n for _, _, n in groups), posts=list(threads.values()))
 
 
 @mcp.tool()
@@ -372,6 +505,26 @@ def first_sentence(text: str) -> str:
     line = text.strip().split("\n", 1)[0]
     sentence = re.split(r"(?<=[.?!])\s", line, maxsplit=1)[0]
     return sentence[:DRAFT_TITLE_CHARS].strip()
+
+
+def _check_period(since: date | None, until: date | None) -> None:
+    if since and until and since > until:
+        raise tool_error(ERROR_INVALID_INPUT, f"since({since})가 until({until})보다 늦습니다.")
+
+
+def _in_period(column, since: date | None, until: date | None) -> list:
+    """한국 시간 날짜로 기간 조건을 만든다. until은 그날 끝까지 포함한다."""
+    conditions = []
+    if since:
+        conditions.append(column >= datetime.combine(since, dtime.min, KST))
+    if until:
+        conditions.append(column < datetime.combine(until + timedelta(days=1), dtime.min, KST))
+    return conditions
+
+
+def _like_pattern(keyword: str) -> str:
+    """ILIKE 부분 일치 패턴. %, _, \\는 글자 그대로 찾는다(escape="\\")."""
+    return "%" + re.sub(r"([\\%_])", r"\\\1", keyword) + "%"
 
 
 def _embed_draft(title: str, body: str) -> list[float]:

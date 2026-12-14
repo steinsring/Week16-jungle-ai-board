@@ -22,6 +22,8 @@ CALLS = [
     ("get_post", {"post_id": 23}),
     ("detect_duplicate", {**DRAFT, "limit": 3}),
     ("suggest_tags", DRAFT),
+    ("tag_stats", {"since": "2026-12-08", "until": "2026-12-14", "limit": 5}),
+    ("search_comments", {"post_ids": [62, 75], "limit": 10}),
     ("get_post", {"post_id": 9999}),  # 오류 응답 예시
     ("search_posts", {"limit": 100}),  # 입력 검증 예시
 ]

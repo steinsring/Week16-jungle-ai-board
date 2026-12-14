@@ -65,8 +65,8 @@ TYPE_TOOLS: dict[str, list[str]] = {
     "duplicate_check": ["detect_duplicate", "get_post", "suggest_tags", "search_posts"],
     "writing_help": ["suggest_tags", "detect_duplicate", "search_posts", "get_post"],
     "comment_summary": ["get_post", "search_posts"],
-    "moderation": ["search_posts", "get_post"],
-    "weekly_report": ["search_posts", "get_post"],
+    "moderation": ["search_posts", "search_comments", "get_post"],
+    "weekly_report": ["tag_stats", "search_posts", "get_post"],
 }
 TYPE_GUIDES: dict[str, str] = {
     "board_question": "rag_search로 질문과 관련된 글을 찾는다. 글 전체나 댓글이 필요하면 get_post로 읽는다. "
@@ -75,9 +75,11 @@ TYPE_GUIDES: dict[str, str] = {
     "정말 같은 질문인지, 댓글에 이미 답이 있는지 확인한다. ③ suggest_tags로 태그 후보를 받는다.",
     "writing_help": "suggest_tags로 태그 후보를 받고, 필요하면 detect_duplicate로 비슷한 글을 찾아 제목과 구성을 참고한다.",
     "comment_summary": "요청에 글 ID가 있으면 get_post로 읽는다. ID가 없으면 search_posts로 글을 찾은 뒤 get_post로 읽는다.",
-    "moderation": "search_posts를 order_by=\"comments\"로 불러 댓글이 많은 글을 찾는다. 그중 2~3개를 get_post로 읽어 "
-    "의견이 맞서거나 말투가 거친 곳이 있는지 본다. 한 글만 읽고 판단하지 않는다.",
-    "weekly_report": "search_posts에 since와 until을 주어 기간 안의 글을 모은다(limit은 20). 태그와 제목으로 주제를 묶는다. "
+    "moderation": "search_posts를 order_by=\"comments\"로 불러 댓글이 많은 글을 찾는다. 그중 5~6개의 ID를 post_ids로, limit=40으로 "
+    "search_comments에 넘겨 댓글을 한꺼번에 읽고, 의견이 맞서거나 말투가 거친 곳이 있는지 본다. "
+    "그런 곳이 보이는 글은 get_post로 본문까지 읽어 확인한다. 한 글만 읽고 판단하지 않는다.",
+    "weekly_report": "tag_stats에 since와 until을 주어 기간 안 글의 태그별 글 수와 앞 기간과의 차이를 먼저 본다. "
+    "많이 나온 태그 2~3개는 search_posts에 tag와 같은 since, until을 주어 어떤 글인지 확인하고 대표 글을 고른다. "
     "'이번 주', '요즘', '최근'은 아래의 최근 7일로 본다. '지난주', '12월 첫째 주'처럼 다른 기간을 말하면 그 기간을 쓴다.",
 }
 FINAL_GUIDES: dict[str, str] = {
@@ -91,7 +93,8 @@ FINAL_GUIDES: dict[str, str] = {
     "moderation": "의견이 맞서거나 말투가 거친 댓글이 있는 글을 [#글번호]처럼 글 번호와 함께 알려 주고, 어떤 점이 문제인지 짧게 설명한다. "
     "없으면 없다고 말한다.",
     "weekly_report": "기간 안에 많이 나온 주제를 3~5개로 묶어, 주제마다 대표 글을 [#글번호]처럼 보여 준다. "
-    "답의 첫 줄에 실제로 본 기간(YYYY-MM-DD ~ YYYY-MM-DD)을 밝힌다.",
+    "답의 첫 줄에 실제로 본 기간(YYYY-MM-DD ~ YYYY-MM-DD)과 그 기간의 글 수를 밝힌다. "
+    "글 수는 직접 세지 말고 tag_stats의 숫자를 쓴다.",
 }
 
 LIMIT_NOTE_ROUNDS = f"반복 한도 {MAX_ROUNDS}회에 닿아 여기까지 모은 정보로 답했습니다."
@@ -622,6 +625,11 @@ def summarize_output(name: str, output: Any) -> str | None:
         return head + ", ".join(f"#{p['post_id']}({p['similarity']:.2f})" for p in posts[:5])
     if name == "suggest_tags":
         return ", ".join(t["name"] for t in output["tags"])
+    if name == "tag_stats":
+        return f"글 {output['post_count']}개: " + ", ".join(f"{t['name']} {t['posts']}" for t in output["tags"][:6])
+    if name == "search_comments":
+        shown = sum(len(p["comments"]) for p in output["posts"])
+        return f"댓글 {output['total']}개 중 {shown}개: " + ", ".join(f"#{p['post_id']}" for p in output["posts"][:8])
     return None
 
 

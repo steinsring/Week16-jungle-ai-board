@@ -86,10 +86,13 @@ def error_text(result) -> str:
 # ---------- tool 목록과 schema ----------
 
 
-async def test_lists_five_tools_with_input_schemas(mcp_client):
+async def test_lists_seven_tools_with_input_schemas(mcp_client):
     tools = {t.name: t for t in (await mcp_client.list_tools()).tools}
 
-    assert set(tools) == {"get_post", "search_posts", "rag_search", "detect_duplicate", "suggest_tags"}
+    assert set(tools) == {
+        "get_post", "search_posts", "rag_search", "detect_duplicate", "suggest_tags", "tag_stats", "search_comments"
+    }
+    assert set(tools["tag_stats"].input_schema["required"]) == {"since", "until"}
     assert tools["get_post"].input_schema["properties"]["post_id"]["minimum"] == 1
     assert tools["search_posts"].input_schema["properties"]["limit"]["maximum"] == 20
     assert set(tools["detect_duplicate"].input_schema["required"]) == {"body"}  # 제목은 비워도 된다
@@ -221,6 +224,101 @@ async def test_reversed_period_is_invalid_input(mcp_client):
     result = await mcp_client.call_tool("search_posts", {"since": "2026-12-05", "until": "2026-12-01"})
 
     assert "[invalid_input]" in error_text(result)
+
+
+# ---------- tag_stats ----------
+
+
+async def test_tag_stats_counts_posts_and_comments_per_tag_with_previous_period(mcp_client):
+    add_post("LLM 입문", tags=["LLM", "RAG"], comments=["a", "b"], created_at=day(8))
+    add_post("LLM 평가", tags=["LLM"], created_at=day(10))
+    add_post("에이전트", tags=["Agent"], comments=["a"], created_at=day(14, 23))  # 12-14 끝까지 포함
+    add_post("태그 없는 글", created_at=day(9))
+    add_post("지난주 RAG", tags=["RAG"], created_at=day(3))
+    add_post("지지난주 RAG", tags=["RAG"], created_at=day(7))
+    add_post("기간 밖", tags=["LLM"], created_at=day(15, 0))
+
+    result = await mcp_client.call_tool("tag_stats", {"since": "2026-12-08", "until": "2026-12-14"})
+
+    assert not result.is_error, result.content
+    data = result.structured_content
+    assert (data["post_count"], data["previous_post_count"], data["tag_total"]) == (4, 2, 3)
+    assert (data["previous_since"], data["previous_until"]) == ("2026-12-01", "2026-12-07")  # 같은 길이(7일)
+    # 글 수가 많은 순, 같으면 댓글 수가 많은 순
+    assert [(t["name"], t["posts"], t["comments"], t["previous_posts"]) for t in data["tags"]] == [
+        ("LLM", 2, 2, 0),
+        ("RAG", 1, 2, 2),
+        ("Agent", 1, 1, 0),
+    ]
+
+
+async def test_tag_stats_limit_and_period_validation(mcp_client):
+    add_post("글", tags=["a", "b", "c"], created_at=day(8))
+
+    result = await mcp_client.call_tool("tag_stats", {"since": "2026-12-08", "until": "2026-12-08", "limit": 1})
+    assert len(result.structured_content["tags"]) == 1 and result.structured_content["tag_total"] == 3
+
+    reversed_period = await mcp_client.call_tool("tag_stats", {"since": "2026-12-09", "until": "2026-12-08"})
+    assert "[invalid_input]" in error_text(reversed_period)
+    missing = await mcp_client.call_tool("tag_stats", {"since": "2026-12-08"})
+    assert "validation error" in error_text(missing)
+
+
+# ---------- search_comments ----------
+
+
+def add_comments(post_id: int, *comments: tuple[str, datetime]) -> None:
+    with SessionLocal() as db:
+        db.add_all(Comment(post_id=post_id, author="c", body=body, created_at=at) for body, at in comments)
+        db.commit()
+
+
+@pytest.fixture
+def threads():
+    a = add_post("A 글", created_at=day(1))
+    b = add_post("B 글", created_at=day(1))
+    c = add_post("C 글", created_at=day(1))
+    add_comments(a, ("a1 그건 아닌데요", day(2)), ("a2 동의합니다", day(4)))
+    add_comments(b, ("b1", day(3)), ("b2 동의", day(3, 13)), ("b3", day(5)))
+    add_comments(c, ("c1", day(1, 13)))
+    return a, b, c
+
+
+async def comment_threads(mcp_client, **args):
+    result = await mcp_client.call_tool("search_comments", args)
+    assert not result.is_error, result.content
+    data = result.structured_content
+    return data["total"], [(p["post_id"], [c["body"].split()[0] for c in p["comments"]]) for p in data["posts"]]
+
+
+async def test_search_comments_groups_by_post_latest_activity_first(mcp_client, threads):
+    a, b, c = threads
+
+    # 글은 조건에 맞는 댓글이 가장 최근에 달린 순, 글 안은 단 순서
+    assert await comment_threads(mcp_client) == (6, [(b, ["b1", "b2", "b3"]), (a, ["a1", "a2"]), (c, ["c1"])])
+    assert await comment_threads(mcp_client, keyword="동의") == (2, [(a, ["a2"]), (b, ["b2"])])
+    assert await comment_threads(mcp_client, post_ids=[a, c]) == (3, [(a, ["a1", "a2"]), (c, ["c1"])])
+    assert await comment_threads(mcp_client, since="2026-12-04") == (2, [(b, ["b3"]), (a, ["a2"])])  # 댓글 단 날짜
+    assert await comment_threads(mcp_client, until="2026-12-03") == (4, [(b, ["b1", "b2"]), (a, ["a1"]), (c, ["c1"])])
+
+
+async def test_search_comments_cuts_whole_posts_at_limit(mcp_client, threads):
+    a, b, c = threads
+
+    # B(3개) 다음 A(2개)는 남은 1자리에 다 들어가지 않아 통째로 빠진다
+    assert await comment_threads(mcp_client, limit=4) == (6, [(b, ["b1", "b2", "b3"])])
+    # 첫 글 하나가 limit보다 많으면 앞에서부터 limit개
+    assert await comment_threads(mcp_client, limit=2) == (6, [(b, ["b1", "b2"])])
+
+
+async def test_search_comments_input_validation(mcp_client):
+    too_many = await mcp_client.call_tool("search_comments", {"post_ids": list(range(1, 22))})
+    assert "validation error" in error_text(too_many)
+    bad_id = await mcp_client.call_tool("search_comments", {"post_ids": [0]})
+    assert "validation error" in error_text(bad_id)
+    reversed_period = await mcp_client.call_tool("search_comments", {"since": "2026-12-05", "until": "2026-12-01"})
+    assert "[invalid_input]" in error_text(reversed_period)
+    assert await comment_threads(mcp_client, post_ids=[999]) == (0, [])
 
 
 # ---------- detect_duplicate ----------

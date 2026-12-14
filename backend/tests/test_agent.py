@@ -171,7 +171,7 @@ async def test_llm_classifies_free_requests(client):
     events = await run("이번 주 많이 나온 주제 알려줘", chat)
 
     assert events[1]["by"] == "llm" and events[1]["handled_as"] == "weekly_report"
-    assert chat.binds[0][0] == ["search_posts", "get_post"]
+    assert chat.binds[0][0] == ["tag_stats", "search_posts", "get_post"]
     saved, _ = stored_run(events[0]["run_id"])
     assert saved.request_type == "weekly_report"
 
@@ -650,3 +650,11 @@ async def test_thin_check_is_kept_when_the_retry_fails(client):
 
     # 다시 부른 호출이 실패해도 결론 칸이 정상인 첫 결과를 버리지 않는다
     assert result["status"] == "completed" and result["draft_check"]["comment_post_id"] == real
+
+
+def test_step_log_summaries_for_tag_stats_and_search_comments():
+    stats = {"post_count": 19, "tags": [{"name": "LLM", "posts": 8}, {"name": "정글생활", "posts": 5}]}
+    comments = {"total": 42, "posts": [{"post_id": 62, "comments": [{}, {}]}, {"post_id": 75, "comments": [{}]}]}
+
+    assert agent.summarize_output("tag_stats", stats) == "글 19개: LLM 8, 정글생활 5"
+    assert agent.summarize_output("search_comments", comments) == "댓글 42개 중 3개: #62, #75"
