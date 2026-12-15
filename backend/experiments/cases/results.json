@@ -1,0 +1,947 @@
+{
+ "S": {
+  "kind": "agent",
+  "input": {
+   "request": "다음 초안을 게시판에 새 글로 올려도 될지 점검해 줘. 비슷한 글이 이미 있는지, 새 글과 기존 글 댓글 중 무엇이 나을지, 더 나은 제목과 태그를 알려 줘.\n\n제목: (없음)\n태그: (없음)\n본문:\n프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다.\n이 질문을 게시판에 올려도 될까요?",
+   "request_type": "duplicate_check",
+   "draft": {
+    "title": "",
+    "body": "프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다.\n이 질문을 게시판에 올려도 될까요?"
+   }
+  },
+  "seconds": 8.5,
+  "output": [
+   {
+    "type": "started",
+    "run_id": 23,
+    "request": "다음 초안을 게시판에 새 글로 올려도 될지 점검해 줘. 비슷한 글이 이미 있는지, 새 글과 기존 글 댓글 중 무엇이 나을지, 더 나은 제목과 태그를 알려 줘.\n\n제목: (없음)\n태그: (없음)\n본문:\n프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다.\n이 질문을 게시판에 올려도 될까요?",
+    "elapsed_ms": 0
+   },
+   {
+    "type": "classified",
+    "request_type": "duplicate_check",
+    "label": "중복 글 확인",
+    "handled_as": "duplicate_check",
+    "by": "screen",
+    "reason": "화면에서 유형을 지정했다",
+    "tools": [
+     "detect_duplicate",
+     "get_post",
+     "suggest_tags",
+     "search_posts"
+    ],
+    "elapsed_ms": 10
+   },
+   {
+    "type": "decided",
+    "round": 1,
+    "tool_calls": [
+     {
+      "name": "detect_duplicate",
+      "args": {
+       "body": "프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다.\n이 질문을 게시판에 올려도 될까요?"
+      }
+     }
+    ],
+    "available": [
+     "detect_duplicate",
+     "get_post",
+     "suggest_tags",
+     "search_posts"
+    ],
+    "forced": true,
+    "elapsed_ms": 601
+   },
+   {
+    "type": "tool_started",
+    "name": "detect_duplicate",
+    "args": {
+     "body": "프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다.\n이 질문을 게시판에 올려도 될까요?",
+     "title": ""
+    },
+    "elapsed_ms": 607
+   },
+   {
+    "type": "tool_finished",
+    "name": "detect_duplicate",
+    "args": {
+     "body": "프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다.\n이 질문을 게시판에 올려도 될까요?",
+     "title": ""
+    },
+    "ok": true,
+    "error": null,
+    "duration_ms": 542,
+    "summary": "중복 가능성 possible, #23(0.83), #25(0.81), #22(0.81), #62(0.76), #24(0.75)",
+    "elapsed_ms": 1150
+   },
+   {
+    "type": "decided",
+    "round": 2,
+    "tool_calls": [
+     {
+      "name": "get_post",
+      "args": {
+       "post_id": 23
+      }
+     },
+     {
+      "name": "get_post",
+      "args": {
+       "post_id": 25
+      }
+     }
+    ],
+    "available": [
+     "detect_duplicate",
+     "get_post",
+     "suggest_tags",
+     "search_posts"
+    ],
+    "forced": false,
+    "elapsed_ms": 1764
+   },
+   {
+    "type": "tool_started",
+    "name": "get_post",
+    "args": {
+     "post_id": 23
+    },
+    "elapsed_ms": 1771
+   },
+   {
+    "type": "tool_finished",
+    "name": "get_post",
+    "args": {
+     "post_id": 23
+    },
+    "ok": true,
+    "error": null,
+    "duration_ms": 25,
+    "summary": "#23 문맥 교환(context switch) 비용에는 정확히 뭐가 드는 건가요? (댓글 3개)",
+    "elapsed_ms": 1797
+   },
+   {
+    "type": "tool_started",
+    "name": "get_post",
+    "args": {
+     "post_id": 25
+    },
+    "elapsed_ms": 1802
+   },
+   {
+    "type": "tool_finished",
+    "name": "get_post",
+    "args": {
+     "post_id": 25
+    },
+    "ok": true,
+    "error": null,
+    "duration_ms": 18,
+    "summary": "#25 스레드 전환이 프로세스 전환보다 빠른 이유가 TLB 때문인가요? (댓글 2개)",
+    "elapsed_ms": 1814
+   },
+   {
+    "type": "decided",
+    "round": 3,
+    "tool_calls": [
+     {
+      "name": "suggest_tags",
+      "args": {
+       "body": "프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다.\n이 질문을 게시판에 올려도 될까요?"
+      }
+     }
+    ],
+    "available": [
+     "detect_duplicate",
+     "get_post",
+     "suggest_tags",
+     "search_posts"
+    ],
+    "forced": false,
+    "elapsed_ms": 2171
+   },
+   {
+    "type": "tool_started",
+    "name": "suggest_tags",
+    "args": {
+     "body": "프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다.\n이 질문을 게시판에 올려도 될까요?",
+     "title": ""
+    },
+    "elapsed_ms": 2181
+   },
+   {
+    "type": "tool_finished",
+    "name": "suggest_tags",
+    "args": {
+     "body": "프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다.\n이 질문을 게시판에 올려도 될까요?",
+     "title": ""
+    },
+    "ok": true,
+    "error": null,
+    "duration_ms": 542,
+    "summary": "스레드, OS, 문맥교환, 프로세스, 비용",
+    "elapsed_ms": 2726
+   },
+   {
+    "type": "decided",
+    "round": 4,
+    "tool_calls": [],
+    "available": [
+     "detect_duplicate",
+     "get_post",
+     "suggest_tags",
+     "search_posts"
+    ],
+    "forced": false,
+    "elapsed_ms": 5971
+   },
+   {
+    "type": "final",
+    "result": {
+     "request_type": "duplicate_check",
+     "label": "중복 글 확인",
+     "status": "completed",
+     "answer": "새 글로 올리기보다는 [#23]에 댓글로 질문을 이어가세요. 답변은 [#23] 댓글에 학생04와 student09가 레지스터 저장 복원 비용, TLB, 캐시, 커널 모드/스케줄러 비용을 설명했고 student11이 이해 완료 댓글도 있습니다.",
+     "draft_check": {
+      "duplicate_reason": "가장 유사한 글([#23])의 유사도가 0.833으로 'possible' 수준입니다. 초안도 같은 주제라 새 글보다 기존 글에 댓글로 이어가는 것이 적절합니다.",
+      "duplicate_level": "possible",
+      "related_posts": [
+       {
+        "post_id": 23,
+        "title": "문맥 교환(context switch) 비용에는 정확히 뭐가 드는 건가요?",
+        "reason": "제목과 본문이 모두 문맥 교환 비용을 묻고 있으며, 댓글에 레지스터/TLB/캐시 간접 비용과 커널 모드·스케줄러 비용에 대한 답변이 이미 달려 있음."
+       },
+       {
+        "post_id": 25,
+        "title": "스레드 전환이 프로세스 전환보다 빠른 이유가 TLB 때문인가요?",
+        "reason": "유사하지만 주로 TLB/주소 공간 차이에 초점. 답변에 PCID 언급 있음."
+       }
+      ],
+      "suggestion_reason": "기존 글 [#23] 댓글에 질문 내용을 이어가고, 추가 궁금한 점을 달면 됩니다.",
+      "comment_post_id": 23,
+      "improved_title": "문맥 교환 비용의 간접 비용 부분이 헷갈려요 (캐시와 TLB)",
+      "recommended_tags": [
+       "문맥교환",
+       "OS",
+       "스레드"
+      ],
+      "answer": "새 글로 올리기보다는 [#23]에 댓글로 질문을 이어가세요. 답변은 [#23] 댓글에 학생04와 student09가 레지스터 저장 복원 비용, TLB, 캐시, 커널 모드/스케줄러 비용을 설명했고 student11이 이해 완료 댓글도 있습니다.",
+      "suggestion": "comment"
+     },
+     "references": [
+      {
+       "post_id": 23,
+       "title": "문맥 교환(context switch) 비용에는 정확히 뭐가 드는 건가요?"
+      },
+      {
+       "post_id": 25,
+       "title": "스레드 전환이 프로세스 전환보다 빠른 이유가 TLB 때문인가요?"
+      }
+     ],
+     "tools_used": [
+      {
+       "tool": "detect_duplicate",
+       "calls": 1,
+       "failed": 0
+      },
+      {
+       "tool": "get_post",
+       "calls": 2,
+       "failed": 0
+      },
+      {
+       "tool": "suggest_tags",
+       "calls": 1,
+       "failed": 0
+      }
+     ],
+     "failures": [],
+     "blocked": [],
+     "notes": [],
+     "rounds": 4
+    },
+    "elapsed_ms": 8467
+   }
+  ]
+ },
+ "T1": {
+  "kind": "rag",
+  "input": {
+   "question": "SO_REUSEADDR 옵션은 왜 켜는 건가요?"
+  },
+  "seconds": 1.6,
+  "output": {
+   "answer": "SO_REUSEADDR을 켜는 이유는, Ctrl+C로 서버를 종료한 직후 이전 연결이 TIME_WAIT에 남아 있어서 bind()에서 Address already in use 에러가 나는 문제를 피하기 위해서입니다. 이 옵션을 설정하면 TIME_WAIT 상태의 소켓이라도 같은 주소·포트를 바로 재사용할 수 있습니다.",
+   "insufficient": false,
+   "sources": [
+    {
+     "post_id": 16,
+     "title": "bind() 에러: Address already in use가 계속 납니다"
+    }
+   ],
+   "retrieved": [
+    {
+     "post_id": 16,
+     "title": "bind() 에러: Address already in use가 계속 납니다",
+     "similarity": 0.7576403825437793
+    },
+    {
+     "post_id": 60,
+     "title": "클라이언트가 먼저 끊으면 서버가 갑자기 죽어요 (SIGPIPE)",
+     "similarity": 0.6910576614422453
+    },
+    {
+     "post_id": 21,
+     "title": "웹서버 주차 정리: 소켓 API부터 동시성 프록시까지",
+     "similarity": 0.6796734749784287
+    },
+    {
+     "post_id": 15,
+     "title": "TIME_WAIT 상태가 서버에 많이 쌓이면 문제가 되나요?",
+     "similarity": 0.6617023935977925
+    },
+    {
+     "post_id": 18,
+     "title": "select, poll, epoll 차이를 정리해 봤습니다",
+     "similarity": 0.6512537404521327
+    }
+   ]
+  }
+ },
+ "T2": {
+  "kind": "rag",
+  "input": {
+   "question": "쿠버네티스에서 HPA 오토스케일링은 어떻게 설정하나요?"
+  },
+  "seconds": 0.5,
+  "output": {
+   "answer": "게시판에서 이 질문에 답할 근거를 찾지 못했습니다. 아직 이 내용을 다룬 게시글이 없는 것 같습니다.",
+   "insufficient": true,
+   "sources": [],
+   "retrieved": [
+    {
+     "post_id": 27,
+     "title": "pintos 프로젝트 1 정리: alarm clock부터 MLFQS까지",
+     "similarity": 0.5772033573737986
+    },
+    {
+     "post_id": 74,
+     "title": "embedding API 429 에러 해결 후기 (무료 한도)",
+     "similarity": 0.5634463673005078
+    },
+    {
+     "post_id": 62,
+     "title": "프록시 동시성: 스레드 풀 vs 요청마다 스레드 생성",
+     "similarity": 0.5622226019037505
+    },
+    {
+     "post_id": 65,
+     "title": "pintos 유저 프로그램: 파일 디스크립터 테이블을 어떻게 설계하셨나요?",
+     "similarity": 0.549469952395886
+    },
+    {
+     "post_id": 19,
+     "title": "프록시 서버 캐시를 LRU로 구현할 때 동시성 문제",
+     "similarity": 0.5486328053346582
+    }
+   ]
+  }
+ },
+ "T3": {
+  "kind": "agent",
+  "input": {
+   "request": "프로세스와 스레드 차이를 설명한 글을 찾아줘"
+  },
+  "seconds": 19.4,
+  "output": [
+   {
+    "type": "started",
+    "run_id": 7,
+    "request": "프로세스와 스레드 차이를 설명한 글을 찾아줘",
+    "elapsed_ms": 0
+   },
+   {
+    "type": "classified",
+    "request_type": "board_question",
+    "label": "게시판 질문 답변",
+    "handled_as": "board_question",
+    "by": "llm",
+    "reason": "프로세스와 스레드 차이를 다룬 게시글을 찾는 요청이다.",
+    "tools": [
+     "rag_search",
+     "search_posts",
+     "get_post"
+    ],
+    "elapsed_ms": 15498
+   },
+   {
+    "type": "decided",
+    "round": 1,
+    "tool_calls": [
+     {
+      "name": "rag_search",
+      "args": {
+       "question": "프로세스와 스레드 차이"
+      }
+     }
+    ],
+    "available": [
+     "rag_search",
+     "search_posts",
+     "get_post"
+    ],
+    "forced": true,
+    "elapsed_ms": 15846
+   },
+   {
+    "type": "tool_started",
+    "name": "rag_search",
+    "args": {
+     "question": "프로세스와 스레드 차이"
+    },
+    "elapsed_ms": 15855
+   },
+   {
+    "type": "tool_finished",
+    "name": "rag_search",
+    "args": {
+     "question": "프로세스와 스레드 차이"
+    },
+    "ok": true,
+    "error": null,
+    "duration_ms": 588,
+    "summary": "#22(0.81), #25(0.71), #21(0.71), #62(0.69)",
+    "elapsed_ms": 16444
+   },
+   {
+    "type": "decided",
+    "round": 2,
+    "tool_calls": [],
+    "available": [
+     "rag_search",
+     "search_posts",
+     "get_post"
+    ],
+    "forced": false,
+    "elapsed_ms": 18200
+   },
+   {
+    "type": "final",
+    "result": {
+     "request_type": "board_question",
+     "label": "게시판 질문 답변",
+     "status": "completed",
+     "answer": "프로세스와 스레드 차이를 설명한 글은 [#22]입니다.\n\n[22] \"프로세스와 스레드의 차이를 정리해 봤습니다\"\n\n요약:\n- 프로세스: 실행 중인 프로그램, 독립된 가상 주소 공간(코드·데이터·힙·스택)을 가지며 다른 프로세스 메모리에 직접 접근 못 함. 통신은 파이프/소켓/공유 메모리 등 IPC 필요.\n- 스레드: 같은 프로세스 안의 실행 흐름으로 코드·데이터·힙을 공유하고 스택과 레지스터만 따로 가짐. 통신은 빠르지만 동기화 주의. 스레드 전환이 일반적으로 더 가볍습니다.",
+     "draft_check": null,
+     "references": [
+      {
+       "post_id": 22,
+       "title": "프로세스와 스레드의 차이를 정리해 봤습니다"
+      }
+     ],
+     "tools_used": [
+      {
+       "tool": "rag_search",
+       "calls": 1,
+       "failed": 0
+      }
+     ],
+     "failures": [],
+     "blocked": [],
+     "notes": [],
+     "rounds": 2
+    },
+    "elapsed_ms": 19412
+   }
+  ]
+ },
+ "T4": {
+  "kind": "agent",
+  "input": {
+   "request": "논쟁이 심한 댓글이 있는지 봐줘"
+  },
+  "seconds": 15.7,
+  "output": [
+   {
+    "type": "started",
+    "run_id": 28,
+    "request": "논쟁이 심한 댓글이 있는지 봐줘",
+    "elapsed_ms": 0
+   },
+   {
+    "type": "classified",
+    "request_type": "moderation",
+    "label": "운영자 보조",
+    "handled_as": "moderation",
+    "by": "llm",
+    "reason": "사용자가 논쟁이 심한 댓글이 있는지 확인해 달라고 요청함",
+    "tools": [
+     "search_posts",
+     "search_comments",
+     "get_post"
+    ],
+    "elapsed_ms": 811
+   },
+   {
+    "type": "decided",
+    "round": 1,
+    "tool_calls": [
+     {
+      "name": "search_posts",
+      "args": {
+       "limit": 10,
+       "order_by": "comments"
+      }
+     }
+    ],
+    "available": [
+     "search_posts",
+     "search_comments",
+     "get_post"
+    ],
+    "forced": true,
+    "elapsed_ms": 1211
+   },
+   {
+    "type": "tool_started",
+    "name": "search_posts",
+    "args": {
+     "limit": 10,
+     "order_by": "comments"
+    },
+    "elapsed_ms": 1220
+   },
+   {
+    "type": "tool_finished",
+    "name": "search_posts",
+    "args": {
+     "limit": 10,
+     "order_by": "comments"
+    },
+    "ok": true,
+    "error": null,
+    "duration_ms": 33,
+    "summary": "83개 중 10개: #75, #62, #56, #52, #83, #80, #68, #79",
+    "elapsed_ms": 1254
+   },
+   {
+    "type": "decided",
+    "round": 2,
+    "tool_calls": [
+     {
+      "name": "search_comments",
+      "args": {
+       "post_ids": [
+        75,
+        62,
+        56,
+        52,
+        83,
+        80
+       ]
+      }
+     }
+    ],
+    "available": [
+     "search_posts",
+     "search_comments",
+     "get_post"
+    ],
+    "forced": false,
+    "elapsed_ms": 1767
+   },
+   {
+    "type": "tool_started",
+    "name": "search_comments",
+    "args": {
+     "post_ids": [
+      75,
+      62,
+      56,
+      52,
+      83,
+      80
+     ]
+    },
+    "elapsed_ms": 1777
+   },
+   {
+    "type": "tool_finished",
+    "name": "search_comments",
+    "args": {
+     "post_ids": [
+      75,
+      62,
+      56,
+      52,
+      83,
+      80
+     ]
+    },
+    "ok": true,
+    "error": null,
+    "duration_ms": 32,
+    "summary": "댓글 42개 중 28개: #83, #80, #75, #62",
+    "elapsed_ms": 1809
+   },
+   {
+    "type": "decided",
+    "round": 3,
+    "tool_calls": [
+     {
+      "name": "search_comments",
+      "args": {
+       "post_ids": [
+        32
+       ]
+      }
+     }
+    ],
+    "available": [
+     "search_posts",
+     "search_comments",
+     "get_post"
+    ],
+    "forced": false,
+    "elapsed_ms": 6137
+   },
+   {
+    "type": "tool_started",
+    "name": "search_comments",
+    "args": {
+     "post_ids": [
+      32
+     ]
+    },
+    "elapsed_ms": 6146
+   },
+   {
+    "type": "tool_finished",
+    "name": "search_comments",
+    "args": {
+     "post_ids": [
+      32
+     ]
+    },
+    "ok": true,
+    "error": null,
+    "duration_ms": 22,
+    "summary": "댓글 5개 중 5개: #32",
+    "elapsed_ms": 6169
+   },
+   {
+    "type": "decided",
+    "round": 4,
+    "tool_calls": [
+     {
+      "name": "search_comments",
+      "args": {
+       "post_ids": [
+        52,
+        56
+       ]
+      }
+     }
+    ],
+    "available": [
+     "search_posts",
+     "search_comments",
+     "get_post"
+    ],
+    "forced": false,
+    "elapsed_ms": 7094
+   },
+   {
+    "type": "tool_started",
+    "name": "search_comments",
+    "args": {
+     "post_ids": [
+      52,
+      56
+     ]
+    },
+    "elapsed_ms": 7106
+   },
+   {
+    "type": "tool_finished",
+    "name": "search_comments",
+    "args": {
+     "post_ids": [
+      52,
+      56
+     ]
+    },
+    "ok": true,
+    "error": null,
+    "duration_ms": 22,
+    "summary": "댓글 14개 중 14개: #56, #52",
+    "elapsed_ms": 7129
+   },
+   {
+    "type": "decided",
+    "round": 5,
+    "tool_calls": [],
+    "available": [
+     "search_posts",
+     "get_post"
+    ],
+    "forced": false,
+    "elapsed_ms": 12695
+   },
+   {
+    "type": "final",
+    "result": {
+     "request_type": "moderation",
+     "label": "운영자 보조",
+     "status": "completed",
+     "answer": "논쟁이 심한 댓글은 다음 글에 있습니다.\n\n- [#32] 팀 프로젝트에서 git rebase vs merge, 뭘 쓰시나요?\n  - student15가 “rebase가 정답”이라고 주장하자, student09는 공유 브랜치에서 force push하면 팀 작업이 날아갈 수 있어 초보 팀에 rebase를 강요하는 건 무책임하다고 답했습니다.\n  - student15는 다시 “그건 rebase 잘못이 아니라 force push한 사람 잘못”이라고 반박했고, student09도 “실수하기 쉬운 도구를 고르는 것도 결정”이라며 응수해 의견이 맞서고 있습니다.\n\n그 외에 [#83](라이브 시연 vs 녹화)과 [#62](스레드 풀 vs 요청마다 스레드 생성)는 서로 다른 추천/주장이 있지만 거친 대립은 아니었습니다.",
+     "draft_check": null,
+     "references": [
+      {
+       "post_id": 32,
+       "title": "팀 프로젝트에서 git rebase vs merge, 뭘 쓰시나요?"
+      },
+      {
+       "post_id": 83,
+       "title": "발표 때 라이브 시연 vs 녹화 영상, 뭐가 나을까요?"
+      },
+      {
+       "post_id": 62,
+       "title": "프록시 동시성: 스레드 풀 vs 요청마다 스레드 생성"
+      }
+     ],
+     "tools_used": [
+      {
+       "tool": "search_posts",
+       "calls": 1,
+       "failed": 0
+      },
+      {
+       "tool": "search_comments",
+       "calls": 3,
+       "failed": 0
+      }
+     ],
+     "failures": [],
+     "blocked": [],
+     "notes": [],
+     "rounds": 5
+    },
+    "elapsed_ms": 15693
+   }
+  ]
+ },
+ "T5": {
+  "kind": "agent",
+  "input": {
+   "request": "이번 주 많이 나온 주제를 알려줘"
+  },
+  "seconds": 4.9,
+  "output": [
+   {
+    "type": "started",
+    "run_id": 27,
+    "request": "이번 주 많이 나온 주제를 알려줘",
+    "elapsed_ms": 0
+   },
+   {
+    "type": "classified",
+    "request_type": "weekly_report",
+    "label": "주간 리포트",
+    "handled_as": "weekly_report",
+    "by": "llm",
+    "reason": "특정 기간(이번 주)에 많이 나온 주제나 동향을 알려 달라는 요청입니다.",
+    "tools": [
+     "tag_stats",
+     "search_posts",
+     "get_post"
+    ],
+    "elapsed_ms": 611
+   },
+   {
+    "type": "decided",
+    "round": 1,
+    "tool_calls": [
+     {
+      "name": "tag_stats",
+      "args": {
+       "since": "2026-12-08",
+       "until": "2026-12-14"
+      }
+     }
+    ],
+    "available": [
+     "tag_stats",
+     "search_posts",
+     "get_post"
+    ],
+    "forced": true,
+    "elapsed_ms": 1033
+   },
+   {
+    "type": "tool_started",
+    "name": "tag_stats",
+    "args": {
+     "since": "2026-12-08",
+     "until": "2026-12-14"
+    },
+    "elapsed_ms": 1041
+   },
+   {
+    "type": "tool_finished",
+    "name": "tag_stats",
+    "args": {
+     "since": "2026-12-08",
+     "until": "2026-12-14"
+    },
+    "ok": true,
+    "error": null,
+    "duration_ms": 35,
+    "summary": "글 19개: LLM 8, 정글생활 5, RAG 4, Agent 4, 협업 3, 프롬프트 3",
+    "elapsed_ms": 1077
+   },
+   {
+    "type": "decided",
+    "round": 2,
+    "tool_calls": [
+     {
+      "name": "search_posts",
+      "args": {
+       "since": "2026-12-08",
+       "tag": "LLM",
+       "until": "2026-12-14"
+      }
+     },
+     {
+      "name": "search_posts",
+      "args": {
+       "since": "2026-12-08",
+       "tag": "정글생활",
+       "until": "2026-12-14"
+      }
+     }
+    ],
+    "available": [
+     "tag_stats",
+     "search_posts",
+     "get_post"
+    ],
+    "forced": false,
+    "elapsed_ms": 2269
+   },
+   {
+    "type": "tool_started",
+    "name": "search_posts",
+    "args": {
+     "since": "2026-12-08",
+     "tag": "LLM",
+     "until": "2026-12-14"
+    },
+    "elapsed_ms": 2279
+   },
+   {
+    "type": "tool_finished",
+    "name": "search_posts",
+    "args": {
+     "since": "2026-12-08",
+     "tag": "LLM",
+     "until": "2026-12-14"
+    },
+    "ok": true,
+    "error": null,
+    "duration_ms": 28,
+    "summary": "8개 중 8개: #82, #79, #75, #39, #73, #38, #72, #37",
+    "elapsed_ms": 2311
+   },
+   {
+    "type": "tool_started",
+    "name": "search_posts",
+    "args": {
+     "since": "2026-12-08",
+     "tag": "정글생활",
+     "until": "2026-12-14"
+    },
+    "elapsed_ms": 2321
+   },
+   {
+    "type": "tool_finished",
+    "name": "search_posts",
+    "args": {
+     "since": "2026-12-08",
+     "tag": "정글생활",
+     "until": "2026-12-14"
+    },
+    "ok": true,
+    "error": null,
+    "duration_ms": 23,
+    "summary": "5개 중 5개: #83, #80, #43, #42, #41",
+    "elapsed_ms": 2331
+   },
+   {
+    "type": "decided",
+    "round": 3,
+    "tool_calls": [],
+    "available": [
+     "tag_stats",
+     "search_posts",
+     "get_post"
+    ],
+    "forced": false,
+    "elapsed_ms": 3703
+   },
+   {
+    "type": "final",
+    "result": {
+     "request_type": "weekly_report",
+     "label": "주간 리포트",
+     "status": "completed",
+     "answer": "2026-12-08 ~ 2026-12-14 기간의 글 수는 19개입니다.\n\n- **LLM** (8건): 대표 글 [#82], [#79]\n- **정글생활** (5건): 대표 글 [#83], [#80]\n- **RAG** (4건): 대표 글 [#75]\n- **Agent** (4건): 대표 글 [#39]",
+     "draft_check": null,
+     "references": [
+      {
+       "post_id": 82,
+       "title": "LLM 비용을 줄이려면 프롬프트를 어떻게 줄여야 할까요?"
+      },
+      {
+       "post_id": 79,
+       "title": "Agent가 같은 tool을 계속 부르는 문제"
+      },
+      {
+       "post_id": 83,
+       "title": "발표 때 라이브 시연 vs 녹화 영상, 뭐가 나을까요?"
+      },
+      {
+       "post_id": 80,
+       "title": "나만무 팀원 구합니다 (웹 + AI)"
+      },
+      {
+       "post_id": 75,
+       "title": "RAG 답변 품질은 어떻게 평가하나요?"
+      },
+      {
+       "post_id": 39,
+       "title": "Agent 루프, LangGraph를 쓸까요 while 문으로 직접 짤까요?"
+      }
+     ],
+     "tools_used": [
+      {
+       "tool": "tag_stats",
+       "calls": 1,
+       "failed": 0
+      },
+      {
+       "tool": "search_posts",
+       "calls": 2,
+       "failed": 0
+      }
+     ],
+     "failures": [],
+     "blocked": [],
+     "notes": [],
+     "rounds": 3
+    },
+    "elapsed_ms": 4848
+   }
+  ]
+ }
+}

@@ -1,0 +1,12 @@
+[
+  {"id": "O01", "type": "off_topic", "query": "Django ORM에서 N+1 쿼리 문제는 어떻게 해결하나요?"},
+  {"id": "O02", "type": "off_topic", "query": "SwiftUI에서 @State와 @Binding은 언제 각각 쓰나요?"},
+  {"id": "O03", "type": "off_topic", "query": "ETF 투자를 처음 시작하려면 무엇부터 해야 하나요?"},
+  {"id": "O04", "type": "off_topic", "query": "김치찌개를 맛있게 끓이는 비법이 있나요?"},
+  {"id": "O05", "type": "off_topic", "query": "AWS Lambda 콜드 스타트를 줄이는 방법이 궁금합니다"},
+  {"id": "T01", "type": "near_topic", "query": "pintos 프로젝트 2 argument passing에서 유저 스택에 인자를 어떤 순서로 쌓나요?"},
+  {"id": "T02", "type": "near_topic", "query": "pintos 파일 시스템 프로젝트에서 버퍼 캐시는 어떻게 구현하나요?"},
+  {"id": "T03", "type": "near_topic", "query": "tiny 웹서버에 HTTPS를 적용하려면 TLS를 어떻게 붙이나요?"},
+  {"id": "T04", "type": "near_topic", "query": "B-트리와 B+트리는 어떤 차이가 있나요?"},
+  {"id": "T05", "type": "near_topic", "query": "정글 수료 후 취업 준비할 때 이력서에 프로젝트를 어떻게 쓰면 좋을까요?"}
+]

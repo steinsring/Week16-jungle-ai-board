@@ -1,0 +1,22 @@
+# 비밀 값
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# Node
+node_modules/
+dist/
+
+# OS / 에디터
+.DS_Store
+.idea/
+.vscode/
+
+# 실험 캐시
+backend/experiments/**/.cache/
