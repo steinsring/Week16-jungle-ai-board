@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% from "ui.html" import icon %}
+{% block title %}채팅 · Jungle{% endblock %}
+{% block page_assets %}
+<link rel="stylesheet" href="{{ url_for('static', filename='chat.css') }}">
+<script src="{{ url_for('static', filename='chat.js') }}" defer></script>
+{% endblock %}
+{% block content %}
+<div class="studio">
+    <section class="conversation" aria-labelledby="conversation-title">
+        <header class="studio-bar">
+            <h1 id="conversation-title">{{ icon('message-circle') }} 채팅</h1>
+            <button type="button" data-reset>{{ icon('square-pen') }} 새 대화</button>
+        </header>
+        <div class="dialogue" tabindex="0" aria-label="대화 내역">
+            <div class="chat-welcome">
+                <div class="welcome-mark">{{ icon('sparkles') }}</div>
+                <h2>어떤 음악이 궁금하세요?</h2>
+                <p>곡과 연습 구간을 찾거나 게시글을 검색해 보세요.</p>
+                <div class="starters" aria-label="추천 질문">
+                    {% for symbol, label in [('mic-vocal','보컬이 부르기 편한 잔잔한 노래'), ('drum','항해 드럼 솔로 들려줘'), ('piano','1-5-6-4 코드 진행이 나오는 곡')] %}
+                    <button type="button" data-example="{{ label }}">{{ icon(symbol) }}<span>{{ label }}</span>{{ icon('arrow-up-right') }}</button>
+                    {% endfor %}
+                </div>
+            </div>
+            <div class="turns" role="log" aria-live="polite" aria-relevant="additions"></div>
+        </div>
+        <form class="ask-box chat-form" data-ask data-chat data-rag-url="{{ url_for('chat') }}"
+              data-post-url="{{ url_for('post_detail', post_id='POST_ID') }}" data-write-url="{{ url_for('new_post') }}">
+            <label class="sr-only" for="song-question">질문 입력</label>
+            <textarea id="song-question" name="question" rows="1" placeholder="무엇이 궁금하세요?" maxlength="2500" required></textarea>
+            <button type="submit" class="send" aria-label="질문 보내기">{{ icon('arrow-up') }}</button>
+            <button type="button" class="send stop" aria-label="응답 중지" hidden>{{ icon('x') }}</button>
+        </form>
+    </section>
+
+    <section class="listening" hidden data-ai-output data-source-heading="참고 곡과 구간"
+             data-detail-url="{{ url_for('song_detail', song_id='SOURCE_ID') }}"
+             data-video-url="{{ url_for('song_video', song_id='SOURCE_ID') }}" aria-label="곡과 연주 자료">
+        <header class="studio-bar">
+            <div class="now">
+                {{ icon('headphones') }}
+                <small data-earlier hidden>이전 답변</small>
+                <span data-now-title>곡 자료</span>
+                <span data-now-artist></span>
+            </div>
+            <div class="now-actions">
+                <a data-detail target="_blank" rel="noopener" hidden>곡 정보{{ icon('arrow-up-right') }}</a>
+                <button type="button" class="panel-toggle" aria-controls="music-info" aria-label="곡 자료 접기" aria-expanded="true">{{ icon('chevron-down') }}</button>
+            </div>
+        </header>
+        <div class="music-info" id="music-info" tabindex="0">
+            <div data-results hidden></div>
+        </div>
+    </section>
+</div>
+<template id="reply-icons">{{ icon('sparkles') }}{{ icon('headphones') }}{{ icon('arrow-up-right') }}</template>
+{% endblock %}

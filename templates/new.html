@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+
+{% block title %}글 쓰기 · Jungle{% endblock %}
+
+{% block content %}
+<a class="back-link" href="{{ url_for('index') }}">{{ icon('arrow-left') }} 게시판</a>
+<h1>글 쓰기</h1>
+<form class="editor" action="{{ url_for('create_post') }}" method="post"
+      data-board-form="post" data-detail-url="{{ url_for('post_detail', post_id='POST_ID') }}">
+    <label for="author">작성자</label>
+    <input id="author" name="author" maxlength="40" required>
+
+    <label for="title">제목</label>
+    <input id="title" name="title" maxlength="120" required>
+
+    <label for="body">본문</label>
+    <textarea id="body" name="body" rows="8" maxlength="20000" required></textarea>
+
+    <label for="tags">태그</label>
+    <input id="tags" name="tags" aria-describedby="tags-help">
+    <small id="tags-help">태그를 쉼표로 구분해 주세요. 최대 10개까지 입력할 수 있어요.</small>
+
+    <p class="form-error" role="alert"></p>
+    <div class="actions">
+        <button class="button secondary" type="button" data-draft-check
+                data-agent-url="{{ url_for('run_agent') }}">{{ icon('sparkles') }} AI로 점검</button>
+        <button class="button" type="submit">저장</button>
+    </div>
+</form>
+{% include "ai_result.html" %}
+{% endblock %}

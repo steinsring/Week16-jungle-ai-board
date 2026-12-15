@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% from "ui.html" import icon, cover, player, response %}
+{% block title %}{{ song.title }} · {{ song.artist }} · Jungle{% endblock %}
+
+{% block content %}
+<div class="detail">
+    <a class="back-link" href="{{ url_for('song_chat') }}">{{ icon('arrow-left') }}채팅</a>
+    <section class="detail-heading" data-title="{{ song.title }}" data-artist="{{ song.artist }}">
+        {{ cover(song) }}
+        <div class="detail-info">
+            <h1>{{ song.title }}</h1>
+            <p>{{ song.artist }}</p>
+            <div class="actions">
+                <button type="button" class="button" data-play="{{ url_for('song_video', song_id=song.id) }}">{{ icon('play') }} YouTube 재생</button>
+                {% if song.post_id %}<a class="button secondary" href="{{ url_for('post_detail', post_id=song.post_id) }}">게시글과 댓글</a>{% endif %}
+            </div>
+        </div>
+    </section>
+    <form class="ask-box detail-ask" data-ask data-rag-url="{{ url_for('ask_songs') }}" data-subject="{{ song.artist }} 〈{{ song.title }}〉">
+        {{ icon('sparkles') }}
+        <label for="song-question" class="sr-only">이 곡에 질문</label>
+        <textarea rows="1" id="song-question" name="question" placeholder="이 곡에 대해 물어보세요" maxlength="2500" required></textarea>
+        <button type="submit" class="send" aria-label="이 곡에 질문">{{ icon('arrow-up') }}</button>
+    </form>
+    {{ response() }}
+    <div class="detail-body">
+        <section id="description">
+            <h2>곡 설명</h2>
+            {% if description %}<div class="ai-answer">{{ description|safe }}</div>
+            {% else %}<p class="muted">등록된 곡 설명이 없어요.</p>{% endif %}
+        </section>
+        <section id="lyrics">
+            <h2>가사</h2>
+            {% for lyric in song.lyrics %}
+            <p class="body-text">{{ lyric.text }}</p>
+            {% else %}<p class="muted">등록된 가사가 없어요.</p>{% endfor %}
+        </section>
+    </div>
+</div>
+{{ player() }}
+{% endblock %}

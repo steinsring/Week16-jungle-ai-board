@@ -1,0 +1,68 @@
+{% from "ui.html" import icon %}
+<!doctype html>
+<html lang="ko">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}게시판 · Jungle{% endblock %}</title>
+    <script>
+        try {
+            if (localStorage.getItem("jungle-theme") === "light") document.documentElement.dataset.theme = "light";
+        } catch {}
+    </script>
+    <link rel="preload" href="{{ url_for('static', filename='fonts/pretendard.woff2') }}" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='syllables.css') }}">
+    <script src="{{ url_for('static', filename='board.js') }}" defer></script>
+    <script src="{{ url_for('static', filename='syllables.js') }}" defer></script>
+    <script src="{{ url_for('static', filename='pitch.js') }}" defer></script>
+    <script src="{{ url_for('static', filename='compare.js') }}" defer></script>
+    <script src="{{ url_for('static', filename='ai.js') }}" defer></script>
+    <script src="{{ url_for('static', filename='site.js') }}" defer></script>
+    {% block page_assets %}{% endblock %}
+</head>
+<body data-page="{{ request.endpoint }}">
+    {% set music_page = request.endpoint in ('song_detail', 'song_chat') %}
+    <header class="site-header">
+        <div class="shell topbar">
+            <a class="brand" href="{{ url_for('song_chat') }}" aria-label="Jungle 홈">
+                <span class="wave-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>Jungle
+            </a>
+            <nav aria-label="주 메뉴">
+                <a href="{{ url_for('song_chat') }}" {% if music_page %}aria-current="page"{% endif %}>채팅</a>
+                <a href="{{ url_for('index') }}" {% if not music_page %}aria-current="page"{% endif %}>게시판</a>
+            </nav>
+            <div class="header-actions">
+                {% if music_page %}
+                <button type="button" data-history class="history-button" aria-label="최근 질문" aria-haspopup="dialog">
+                    {{ icon('history') }}<span>최근 질문</span>
+                </button>
+                {% else %}
+                <a class="history-button" href="{{ url_for('assistant') }}" aria-label="게시판 AI 도우미">
+                    {{ icon('sparkles') }}<span>AI 도우미</span>
+                </a>
+                {% endif %}
+                <button type="button" class="icon-button theme-switch" data-theme-switch aria-label="화면 테마 전환">
+                    {{ icon('sun') }}{{ icon('moon') }}
+                </button>
+            </div>
+        </div>
+    </header>
+    <main class="shell {% if not music_page %}reading{% endif %}">
+        {% block content %}{% endblock %}
+    </main>
+    {% if music_page %}
+    <dialog class="history-dialog" aria-labelledby="history-title" data-history-dialog data-chat-url="{{ url_for('song_chat') }}">
+        <div class="dialog-header">
+            <h2 id="history-title">최근 질문</h2>
+            <button type="button" class="icon-button" aria-label="최근 질문 닫기" data-close>{{ icon('x') }}</button>
+        </div>
+        <ul data-history-list></ul>
+        <div class="history-footer">
+            <small>이 브라우저에 최근 질문 10개를 저장해요.</small>
+            <button class="text-action" type="button" data-clear-history>전체 삭제</button>
+        </div>
+    </dialog>
+    {% endif %}
+</body>
+</html>

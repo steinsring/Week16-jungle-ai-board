@@ -1,0 +1,18 @@
+/* Each syllable sits just below its own pitch rectangle, including the lowest note. */
+.with-lyrics { --lyric-space: 21px; }
+.with-lyrics .note-syllable {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    white-space: nowrap;
+    letter-spacing: normal;
+    font: 600 14px/16px Pretendard, sans-serif;
+    color: var(--text);
+    background: var(--raised);
+    pointer-events: none;
+}
+.with-lyrics .sounding { z-index: 3; }
+.with-lyrics .sounding .note-syllable { color: var(--accent); font-weight: 800; }
+.vocal-scale:has(+ .with-lyrics) { padding-bottom: 21px; }

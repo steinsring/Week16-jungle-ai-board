@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+
+{% block title %}AI 도우미 · Jungle{% endblock %}
+
+{% block content %}
+<a class="back-link" href="{{ url_for('index') }}">{{ icon('arrow-left') }} 게시판</a>
+<h1>게시판 AI 도우미</h1>
+<form class="editor" data-ask data-rag-url="{{ url_for('ask_rag') }}"
+      data-agent-url="{{ url_for('run_agent') }}">
+    <label for="question">질문 또는 요청</label>
+    <textarea id="question" name="question" rows="4" maxlength="2500" required
+              placeholder="항해에서 간주가 끝나고 노래가 다시 들어오는 시점은 어떻게 맞추나요?"></textarea>
+    <div class="actions">
+        <button class="button" type="submit" value="rag">게시판에 질문</button>
+        <button class="button secondary" type="submit" value="agent">Agent 실행</button>
+    </div>
+    {% if mode == "local" %}
+    <small>로컬 검색 모드. 답변에 게시글의 관련 문장을 인용합니다.</small>
+    {% elif mode == "raon" %}
+    <small>Raon으로 답변을 생성합니다.</small>
+    {% endif %}
+</form>
+{% include "ai_result.html" %}
+{% endblock %}

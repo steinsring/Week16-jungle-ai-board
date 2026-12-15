@@ -1,0 +1,29 @@
+{% macro icon(name, class_name='') -%}
+<svg aria-hidden="true" class="icon {{ class_name }}"><use href="{{ url_for('static', filename='icons.svg') }}#{{ name }}"></use></svg>
+{%- endmacro %}
+
+{% macro cover(song, lazy=false) -%}
+<span class="cover">
+    {% if covers.get(song.id) %}
+    <img src="{{ url_for('static', filename='covers/' + covers[song.id]) }}" alt="" width="320" height="320" {% if lazy %}loading="lazy"{% endif %} decoding="async">
+    {% else %}
+    {{ icon('disc-3') }}
+    {% endif %}
+</span>
+{%- endmacro %}
+
+{% macro player() -%}
+<dialog class="video-dialog" aria-labelledby="player-title" data-player>
+    <div class="dialog-header">
+        <h2 id="player-title"></h2>
+        <button type="button" class="icon-button" aria-label="재생 닫기" data-close>{{ icon('x') }}</button>
+    </div>
+    <div data-player-content aria-live="polite"></div>
+</dialog>
+{%- endmacro %}
+
+{% macro response() -%}
+<div class="ai-output" aria-live="polite" data-ai-output data-source-heading="참고 곡"
+     data-video-url="{{ url_for('song_video', song_id='SOURCE_ID') }}"
+     data-detail-url="{{ url_for('song_detail', song_id='SOURCE_ID') }}" hidden></div>
+{%- endmacro %}

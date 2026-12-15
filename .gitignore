@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+.env
+.env.*
+!.env.example
+.DS_Store
+*.sqlite3
+*.sqlite3-*
+.song-model/
+
+# Raw local example includes a private source path.
+/10cm-to-reach-you.json
+
+.artist-index.json

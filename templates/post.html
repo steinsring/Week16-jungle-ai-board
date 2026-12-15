@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+
+{% block title %}{{ post.title }} · Jungle{% endblock %}
+
+{% block content %}
+<a class="back-link" href="{{ url_for('index') }}">{{ icon('arrow-left') }} 게시판</a>
+<article>
+    <h1>{{ post.title }}</h1>
+    <p class="meta">
+        <span>{{ post.author }}</span>
+        <time datetime="{{ post.created_at }}">{{ post.created_at[:10] }}</time>
+    </p>
+    {% if post.tags %}
+    <ul class="tags" aria-label="태그">
+        {% for tag in post.tags %}<li>{{ tag }}</li>{% endfor %}
+    </ul>
+    {% endif %}
+    {% if post.song_id %}
+    <a class="back-link thread-link" href="{{ url_for('song_detail', song_id=post.song_id) }}">곡 정보와 영상 {{ icon('arrow-right') }}</a>
+    <div class="ai-answer">{{ post.body|music_markdown|safe }}</div>
+    {% if post.lyrics %}
+    <section class="post-lyrics" id="lyrics" aria-label="가사">
+        <div id="lyrics-text">
+            {% for lyric in post.lyrics %}<p class="body-text">{{ lyric.text }}</p>{% endfor %}
+        </div>
+        <button type="button" class="clip-link" data-expand-lyrics aria-controls="lyrics-text" aria-expanded="false" hidden>가사 더 보기</button>
+    </section>
+    {% endif %}
+    {% else %}<p class="body-text">{{ post.body }}</p>{% endif %}
+</article>
+
+<section class="comments" aria-labelledby="comments-title">
+    <div class="section-heading">
+        <h2 id="comments-title">댓글 {{ post.comments | length }}</h2>
+        <button class="button secondary" type="button" data-summarize
+                data-agent-url="{{ url_for('run_agent') }}" data-post-id="{{ post.id }}">{{ icon('sparkles') }} AI 요약</button>
+    </div>
+    {% include "ai_result.html" %}
+    {% if post.comments %}
+    <ul class="comment-list">
+        {% for comment in post.comments %}
+        <li{% if comment.id %} id="comment-{{ comment.id }}"{% endif %}>
+            <p class="meta">
+                <strong>{{ comment.author }}</strong>
+                <time datetime="{{ comment.created_at }}">{{ comment.created_at[:10] }}</time>
+            </p>
+            {% if comment.kind == 'description' %}
+            <div class="ai-answer">{{ comment.body|music_markdown|safe }}</div>
+            {% else %}<p class="body-text">{{ comment.body }}</p>{% endif %}
+        </li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+    <form id="add-comment" class="editor" action="{{ url_for('add_comment', post_id=post.id) }}"
+          method="post" data-board-form="comment">
+        <label for="author">작성자</label>
+        <input id="author" name="author" maxlength="40" required>
+
+        <label for="body">댓글 내용</label>
+        <textarea id="body" name="body" rows="3" maxlength="3000" required></textarea>
+
+        <p class="form-error" role="alert"></p>
+        <button class="button" type="submit">댓글 등록</button>
+    </form>
+</section>
+{% endblock %}
