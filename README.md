@@ -2,18 +2,17 @@
 
 정글 학습 게시판에 RAG, MCP, Agent를 붙여, 게시글 데이터가 AI 검색, 도구 호출, 에이전트 판단에 어떻게 쓰이는지 직접 구현해 보는 프로젝트다.
 
-> 게시판, RAG 질의응답, MCP tool 9개, Agent와 작성 화면의 "AI로 점검"까지 동작한다. 이 README는 과제가 요구한 항목의 요약이고, 자세한 설명과 측정 기록은 `docs/`에 있다.
->
+
 > [RAG](docs/rag.md) · [MCP](docs/mcp.md) · [Agent](docs/agent.md) · [실행 결과와 한계점](docs/results.md) · [설계 결정](docs/decisions.md)
 
-## 사용 기술
+## 사용 기술 ⭐
 
 | 영역 | 기술 |
 | --- | --- |
 | 프론트엔드 | React, Vite, TypeScript, React Router, Tailwind CSS, shadcn/ui |
 | 백엔드 | FastAPI, SQLAlchemy 2.0, Python 3.14 (`uv`) |
 | 데이터베이스 | PostgreSQL 18 + pgvector (Docker) |
-| AI | LangChain, LangGraph. 채팅은 Raon 또는 Gemini, embedding은 Gemini (설정으로 교체 가능) |
+| AI | LLM Raon / embedding: Gemini |
 
 ## 실행 방법
 
@@ -83,7 +82,15 @@ API 테스트: `cd backend && uv run pytest` (Docker의 `board_test` DB를 쓴�
 
 </details>
 
-## 웹 화면
+## User Flow ⭐
+
+```mermaid
+flowchart LR
+    List["게시글 목록<br/>관심 글 선택"] --> Detail["게시글 상세<br/>본문, 댓글 AI 요약"]
+    Detail --> Write["게시글 작성<br/>AI로 초안 점검"]
+    Write --> Assistant["AI 도우미<br/>RAG 질문 · Agent 요청"]
+```
+
 
 | 화면 | 경로 | 상태 |
 | --- | --- | --- |
@@ -94,16 +101,7 @@ API 테스트: `cd backend && uv run pytest` (Docker의 `board_test` DB를 쓴�
 
 Agent를 부르는 화면은 모두 실행 단계(분류, 라운드별 tool 선택, tool 결과, 차단, 한도)를 도착하는 대로 보여 주고, 끝나면 사용한 tool, 실패한 tool과 이유, 알림, 참고 게시글 링크를 보여 준다.
 
-<table>
-  <tr>
-    <td width="50%"><img src="docs/images/board-list.png" alt="게시글 목록: 제목, 작성자, 작성일, 댓글 수, 태그"><br><sub>게시글 목록</sub></td>
-    <td width="50%"><img src="docs/images/post-ai-summary.png" alt="게시글 상세에서 AI 요약을 누른 결과: 사람별 의견 요약과 사용한 tool summarize_thread"><br><sub>게시글 상세의 "AI 요약" (<code>summarize_thread</code>)</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/images/assistant-rag.png" alt="RAG 질문: SO_REUSEADDR 질문의 답변, 참고 게시글 #16, 검색된 글 5개와 유사도"><br><sub>RAG 질문: 답변, 참고 게시글, 검색된 글과 유사도("답에 사용" 표시)</sub></td>
-    <td><img src="docs/images/assistant-agent.png" alt="Agent 요청: 운영자 보조로 분류되어 다섯 라운드에 걸쳐 search_posts, search_comments, get_post를 부른 실행 단계 로그"><br><sub>Agent 요청: 분류, 라운드별 tool 선택과 결과, 걸린 시간</sub></td>
-  </tr>
-</table>
+
 
 ## API 목록
 
@@ -227,7 +225,30 @@ flowchart TD
 
 평가: 답이 없는 질문 28회는 모두 근거 부족으로 판정했고, 답이 있는 질문 30회는 27회 성공했다(근거 부족 오판 0회). 자세히: [docs/rag.md](docs/rag.md)
 
-## MCP 구현 방식과 tool 목록
+## Agent 처리 흐름 ⭐
+
+```mermaid
+flowchart LR
+    subgraph LG["LangGraph"]
+        C["Classify<br/>요청 유형 분류"] --> D{"Decide<br/>도구 선택"}
+        D -->|도구 필요| A["Act<br/>도구 호출"]
+        A -->|결과를 보고 재판단| D
+        D -->|추가 도구 불필요| F["Finalize<br/>최종 답변 생성"]
+    end
+    A -->|실행 요청| M["MCP 서버<br/>중복 검색, 글 조회, 태그 추천"]
+    M -->|실행 결과| A
+```
+
+| LangGraph 단계 | Agent 역할 | 시나리오 |
+| --- | --- | --- |
+| **Classify** | 요청 유형 분류 | **AI 점검** 버튼이 ‘중복 글 확인’ 유형을 지정한다. |
+| **Decide** | 도구 선택 및 다음 루프 결정 | 중복 검색에는 `detect_duplicate`, 기존 답변 확인에는 `get_post`를 고른다. |
+| **Act** | MCP 서버에 도구 실행을 요청하고 결과를 **Decide**로 돌려보낸다. | 중복 검색으로 23번 글을 찾고, 글을 조회해 댓글에서 문맥 교환 비용에 대한 설명을 확인한다. |
+| **Finalize** | 결과를 종합해 답변을 만들고 사용한 도구와 실패 이유를 표시한다. | **23번 글에 댓글로 질문**하도록 제안하고 `suggest_tags`로 얻은 추천 태그도 보여 준다. |
+
+
+
+## MCP 구현 방식과 tool 목록 ⭐
 
 게시판 기능을 tool 9개로 내놓는 MCP 서버(`backend/app/mcp_server.py`)를 공식 Python SDK로 만들었다. Agent, 테스트, 외부 클라이언트가 모두 같은 서버에 MCP 규격으로 붙는다.
 
@@ -289,7 +310,8 @@ def get_post(post_id: Annotated[int, Field(ge=1, description="게시글 ID")]) -
 | 인자 타입과 `Field` 제약 | 입력 JSON schema (예: `{"type": "integer", "minimum": 1}`). SDK가 함수를 부르기 전에 검사한다 |
 | 반환 타입(Pydantic 모델) | 출력 schema. 결과는 `structured_content`로 나간다 |
 
-**Agent와의 연결.** Agent는 tool 함수를 직접 부르지 않고 MCP 클라이언트로 서버에 붙는다. `tools/list`로 받은 schema를 LLM의 function calling 형식으로 바꿔 넘기고, LLM이 고른 tool을 `tools/call`로 부른다. Agent가 부르든 Claude Code가 부르든 같은 검증, 같은 오류 형식, 같은 로그 경로를 탄다.
+**Agent와의 연결.** <br>
+Agent는 tool 함수를 직접 부르지 않고 MCP 클라이언트로 서버에 붙는다. `tools/list`로 받은 schema를 LLM의 function calling 형식으로 바꿔 넘기고, LLM이 고른 tool을 `tools/call`로 부른다. Agent가 부르든 Claude Code가 부르든 같은 검증, 같은 오류 형식, 같은 로그 경로를 탄다.
 
 ```mermaid
 sequenceDiagram
@@ -309,45 +331,6 @@ sequenceDiagram
 ```
 
 자세히(생성 tool 측정, 태그 처리 흐름, 연결 명령, 테스트): [docs/mcp.md](docs/mcp.md)
-
-## Agent 처리 흐름
-
-LangGraph `StateGraph`로 노드 4개짜리 그래프를 직접 설계했다(`backend/app/agent.py`). tool은 MCP 서버에 붙어 `tools/list`로 받고 `tools/call`로 부른다.
-
-```mermaid
-flowchart TD
-    IN(["요청"]) --> CLS["classify<br/>요청한 유형, 없으면 LLM 분류"]
-    CLS --> DEC{"decide"}
-    DEC -- "LLM이 tool을 고름<br/>첫 라운드는 반드시 고름" --> ACT["act<br/>호출마다 검사한 뒤 MCP tools/call"]
-    ACT --> DEC
-    DEC -- "LLM이 고르지 않음<br/>충분합니다" --> FIN["finalize<br/>최종 답변"]
-    DEC -- "5라운드, tool 10개, 남은 tool 없음,<br/>LLM 실패: LLM을 부르지 않고 알림" --> FIN
-    FIN --> OUT(["결과와 실행 기록"])
-```
-
-| 요청 유형 | 예시 | 쓸 수 있는 tool |
-| --- | --- | --- |
-| 게시판 질문 답변 | "프로세스와 스레드 차이를 설명한 글을 찾아줘" | `rag_search`, `search_posts`, `get_post` |
-| 중복 글 확인 | "이 질문을 새 글로 올려도 될까?" ("AI로 점검") | `detect_duplicate`, `get_post`, `suggest_tags`, `search_posts` |
-| 글쓰기 보조 | "제목과 태그를 추천해줘" | `create_post_draft`, `detect_duplicate`, `search_posts`, `get_post` |
-| 댓글 요약 | "이 게시글 댓글 흐름을 정리해줘" ("AI 요약") | `summarize_thread`, `get_post`, `search_posts` |
-| 운영자 보조 | "논쟁이 심한 댓글이 있는지 봐줘" | `search_posts`, `search_comments`, `get_post` |
-| 주간 리포트 | "이번 주 많이 나온 주제를 알려줘" | `tag_stats`, `search_posts`, `get_post` |
-
-| 과제 필수 항목 | 지키는 곳 |
-| --- | --- |
-| 사용자 요청 유형 분류 | `classify` (LLM 구조화 출력, 또는 요청한 유형: "AI로 점검", "AI 요약" 버튼이 요청에 담아 보낸 유형) |
-| RAG 검색 또는 MCP tool 최소 1회 호출 | `decide`의 첫 라운드 `tool_choice="required"`, "기타"도 게시판 질문으로 처리 |
-| 최대 반복 횟수 | `decide`: 5라운드, tool 10개 |
-| 같은 tool 무한 반복 방지 | `act`: 같은 인자 재호출 차단, tool별 3회 제한 |
-| tool 실패 이유를 최종 답변에 반영 | `act`가 오류를 LLM에게 돌려주고, `finalize`가 실패를 프롬프트에 넣고 `failures`를 붙인다 |
-| 최종 답변에 사용한 tool 목록 | `finalize`가 실행 기록으로 `tools_used`를 만든다 |
-| Agent 실행 과정 로그 저장 | `agent_runs.steps`, `tool_calls`(`run_id`로 묶임). 화면에는 SSE로 단계마다 보낸다 |
-
-- **기록은 코드가 만든다.** 사용한 tool, 실패, 참고 글, 새 글/댓글 제안, 글 번호와 사람 이름 표기는 LLM에게 맡기지 않고 실행 기록과 tool 결과로 코드가 정한다.
-- **초안은 코드가 넣는다.** 초안 tool의 `title`, `body`는 LLM에게 보이지 않고 코드가 사용자 원문을 넣는다. LLM이 옮겨 적으면 판정이 흔들렸고(0.82~0.85), 긴 초안을 옮기는 데 12초가 걸렸다. 바꾼 뒤 첫 tool 선택은 0.5~1.5초다.
-
-자세히: [docs/agent.md](docs/agent.md)
 
 ## 통합 시나리오 실행 결과
 
@@ -385,15 +368,14 @@ flowchart TD
 
 T3의 19.4초 중 15.5초는 분류 호출 한 번이었다(다른 실행은 0.5~0.9초). 질문마다의 답변, 고치기 전후 비교: [docs/results.md](docs/results.md)
 
-## 구현하며 배운 점
+## 배운 점 ⭐
 
-- **embedding은 입력 형식까지가 모델의 일부다.** 같은 초안을 세 형식으로 넣어 보니, 저장된 chunk와 같은 문서 형식일 때만 "같은 질문"과 "주제만 같음"이 겹치지 않았다.
-- **결정은 측정한 뒤에 했다.** chunk 크기, 댓글 포함, 유사도 기준을 모두 작은 실험으로 정했다. 댓글을 넣으면 embedding 토큰이 60% 늘지만, 질문 6개 중 1개는 답이 댓글에만 있었다.
-- **LLM의 출력을 기록으로 쓰지 않았다.** "새 글/댓글"을 따로 고르게 하자 이유와 결정이 엇갈렸고, 글 번호와 사람 이름도 제멋대로 바꿔 썼다. 확인할 수 있는 값은 코드가 정한다.
-- **LLM은 빈 칸을 채운다.** "상황, 해 본 것, 궁금한 점"이라는 틀을 주자 초안에 없는 "해 본 것"을 3번 모두 지어냈고, 지시 속 예시 번호 `[#32]`도 실제 글처럼 옮겨 썼다. 지시로 막기보다 출력 칸을 줄이는 쪽이 확실했다.
-- **느린 곳은 재 봐야 안다.** 글쓰기 보조가 느린 이유를 최종 답변으로 짐작했지만, 실제로는 LLM이 긴 초안을 tool 인자로 옮겨 적는 데 12초를 썼다.
-- **tool을 더하면 Agent가 고를 거리가 생긴다.** `search_comments`를 더하자, 결과의 전체 개수(`total`)를 본 Agent가 안내문에 없던 행동으로 잘린 글을 다시 불렀다.
-- **취소는 예외가 아니다.** 브라우저가 연결을 끊을 때의 `CancelledError`, `GeneratorExit`는 `Exception`이 아니라 기록이 `running`으로 남았다. 재현 테스트를 먼저 만들어 원인을 찾았다.
+- **도구를 추가할수록 Agent가 똑똑해짐.** 
+<br> -> 댓글 검색 도구를 추가하자 Agent가 별도 지시 없이 첫 검색 결과에서 일부 댓글이 빠진 글을 다시 조회했다.
+- **데이터 유사도 분포로 임계값이 나옴.** 
+<br> -> 실제 데이터의 유사도 분포를 측정해 RAG 검색 기준(0.60)과 중복 판단 기준(0.73, 0.85)을 정했다.
+- **데이터 형식에 따라 적절한 저장 공간 중요.** 
+<br> -> 코드 진행이 C-F-G vs G-F-C 소리는 다르나, 문자 유사성은 높음
 
 ## 한계점과 개선 아이디어
 
